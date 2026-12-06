@@ -100,6 +100,13 @@ const BASE_CONFIG: Config = {
     mode: "skip",
     lookback_days: 60,
   },
+  yoga: {
+    enabled: false,
+    sessions_per_week: 2,
+    name: "Yoga",
+    duration_minutes: 45,
+    description: "Gentle flow",
+  },
   readiness: {
     enabled: true,
     recent_days: 4,
@@ -2367,5 +2374,134 @@ describe("season strength dose", () => {
       );
       expect(lifts(plan).map((w) => w.priority)).toEqual([5]);
     });
+  });
+});
+
+describe("yoga", () => {
+  const YOGA_CONFIG: Config = { ...BASE_CONFIG, yoga: { ...BASE_CONFIG.yoga, enabled: true } };
+  const yogaInput = (overrides: Partial<SchedulerInput> = {}): SchedulerInput =>
+    makeInput({ config: YOGA_CONFIG, ...overrides });
+  const yogaOf = (plan: PlannedWorkout[]): PlannedWorkout[] =>
+    plan.filter((w) => w.type === "yoga");
+  const isQuality = (w: PlannedWorkout): boolean =>
+    w.type === "sweet_spot" || (w.type === "cycling" && w.intensity === "hard");
+  const nextDay = (d: string): string => {
+    const t = new Date(d + "T00:00:00Z");
+    t.setUTCDate(t.getUTCDate() + 1);
+    return t.toISOString().slice(0, 10);
+  };
+
+  it("adds nothing when disabled", () => {
+    expect(yogaOf(schedule(makeInput()))).toHaveLength(0);
+  });
+
+  it("leaves every other session exactly as it was", () => {
+    const tiers = [10, 0, -15, -25];
+    for (const t of tiers) {
+      const load = { ctl: 50, atl: 50 - t, tsb: t };
+      const without = schedule(makeInput({ trainingLoad: load }));
+      const withYoga = schedule(yogaInput({ trainingLoad: load })).filter((w) => w.type !== "yoga");
+      expect(withYoga).toEqual(without);
+    }
+  });
+
+  for (const [label, tsb] of [
+    ["fresh", 10],
+    ["moderate", 0],
+    ["fatigued", -15],
+    ["very fatigued", -25],
+  ] as const) {
+    it(`never shares a lift or quality day, nor precedes a quality ride (${label})`, () => {
+      const plan = schedule(yogaInput({ trainingLoad: { ctl: 50, atl: 50 - tsb, tsb } }));
+      const yoga = yogaOf(plan);
+      expect(yoga.length).toBeGreaterThan(0);
+      for (const y of yoga) {
+        const sameDay = plan.filter((w) => w.date === y.date && w !== y);
+        expect(sameDay.some((w) => w.type === "weights" || isQuality(w))).toBe(false);
+        expect(plan.some((w) => w.date === nextDay(y.date) && isQuality(w))).toBe(false);
+      }
+    });
+  }
+
+  it("places the configured count, zero-load, on separate days", () => {
+    const yoga = yogaOf(schedule(yogaInput()));
+    expect(yoga).toHaveLength(2);
+    expect(new Set(yoga.map((w) => w.date)).size).toBe(2);
+    for (const y of yoga) {
+      expect(y.load).toBeUndefined();
+      expect(y.intensityFactor).toBeUndefined();
+      expect(y.durationMin).toBe(45);
+      expect(y.priority).toBe(6);
+    }
+  });
+
+  it("prefers a rest day when one is eligible", () => {
+    // Very fatigued: the week opens with a rest day and holds no quality ride.
+    const plan = schedule(yogaInput({ trainingLoad: { ctl: 50, atl: 75, tsb: -25 } }));
+    const restDates = plan.filter((w) => w.type === "rest").map((w) => w.date);
+    expect(restDates.length).toBeGreaterThan(0);
+    expect(yogaOf(plan).every((y) => restDates.includes(y.date))).toBe(true);
+  });
+
+  it("skips a rest day that falls the day before a quality ride", () => {
+    const plan = schedule(yogaInput());
+    for (const rest of plan.filter((w) => w.type === "rest")) {
+      if (plan.some((w) => w.date === nextDay(rest.date) && isQuality(w))) {
+        expect(yogaOf(plan).map((w) => w.date)).not.toContain(rest.date);
+      }
+    }
+  });
+
+  it("sorts after the day's ride and keeps the plan in date order", () => {
+    const plan = schedule(yogaInput());
+    const dates = plan.map((w) => w.date);
+    expect(dates).toEqual([...dates].sort());
+    for (const y of yogaOf(plan)) {
+      const day = plan.filter((w) => w.date === y.date);
+      expect(day[day.length - 1]).toBe(y);
+    }
+  });
+
+  it("counts yoga already on the calendar toward the quota, without locking its day", () => {
+    const existing: IntervalsEvent = {
+      start_date_local: "2026-04-20T00:00:00",
+      name: "Yoga",
+      category: "WORKOUT",
+      type: "Yoga",
+    };
+    const plan = schedule(yogaInput({ existingEvents: [existing] }));
+    expect(yogaOf(plan)).toHaveLength(1);
+    expect(yogaOf(plan)[0].date).not.toBe("2026-04-20");
+    // The day still gets planned: yoga is an add-on, not the day's session.
+    expect(plan.some((w) => w.date === "2026-04-20")).toBe(true);
+  });
+
+  it("classifies a calendar yoga session as carrying no training stress", () => {
+    expect(
+      classifyExistingEvent({
+        start_date_local: "2026-04-20",
+        name: "Recovery Yoga",
+        category: "WORKOUT",
+      }),
+    ).toBe("other");
+  });
+
+  it("pushes as a Yoga event with a duration and no planned load", () => {
+    const y = yogaOf(schedule(yogaInput()))[0];
+    const event = workoutToEvent(y);
+    expect(event.type).toBe("Yoga");
+    expect(event.category).toBe("WORKOUT");
+    expect(event.moving_time).toBe(45 * 60);
+    expect(event.icu_training_load).toBeUndefined();
+    expect(event.icu_intensity).toBeUndefined();
+  });
+
+  it("stays off holiday days", () => {
+    const plan = schedule(
+      yogaInput({ holidayDates: ["2026-04-20", "2026-04-21", "2026-04-22", "2026-04-23"] }),
+    );
+    for (const y of yogaOf(plan)) {
+      expect(["2026-04-20", "2026-04-21", "2026-04-22", "2026-04-23"]).not.toContain(y.date);
+    }
   });
 });

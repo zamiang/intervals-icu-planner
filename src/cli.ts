@@ -223,7 +223,9 @@ export function formatPlan(workouts: PlannedWorkout[]): string {
             ? "SS"
             : w.type === "travel"
               ? "XT"
-              : "CY";
+              : w.type === "yoga"
+                ? "YG"
+                : "CY";
     const zoneTag = w.targetZone ? ` (${zoneLabel(w.targetZone)})` : "";
     const priorityTag = typeof w.priority === "number" ? `P${w.priority}` : "  ";
     const loadTag =
@@ -311,6 +313,7 @@ const WORKOUT_TYPE_TO_EVENT_TYPE: Record<WorkoutType, string> = {
   weights: "WeightTraining",
   rest: "Note",
   travel: "Workout", // generic activity type — a holiday placeholder is not a ride
+  yoga: "Yoga",
 };
 
 export function workoutToEvent(w: PlannedWorkout): IntervalsEvent {
@@ -649,6 +652,9 @@ export async function runPlan(
   const completedDates = [
     ...new Set(
       activities
+        // Yoga done this morning leaves the day open: it is an add-on, not
+        // the day's session (see isYogaEvent in src/scheduler.ts).
+        .filter((a) => a.type !== "Yoga")
         .map((a) => a.start_date_local.slice(0, 10))
         .filter((d) => d >= today && d <= endStr),
     ),

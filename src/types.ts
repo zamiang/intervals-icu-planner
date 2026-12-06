@@ -118,6 +118,21 @@ export interface FtpSyncConfig {
   max_change_pct: number; // default 10 — refuse a single eFTP jump bigger than this (bad-data guard)
 }
 
+// Yoga / mobility: a low-load recovery session the planner adds on top of the
+// week rather than giving it a day of its own. It goes on rest days first,
+// then easy-ride days (as the evening session), never on a lift or quality
+// day, and never the day before a quality ride — a long hold-heavy or vinyasa
+// class can leave hamstrings and hips flat for intervals the next morning.
+// Pushed with no planned TSS: Intervals.icu scores the completed session from
+// heart rate, and a planned load would only inflate the projected CTL.
+export interface YogaConfig {
+  enabled: boolean; // default false — opt in
+  sessions_per_week: number; // default 2 — target count; fewer when the week has no eligible day
+  name: string; // default "Yoga"
+  duration_minutes: number; // default 45
+  description: string; // default a short mobility-focused note
+}
+
 // Daily fuelling targets rendered onto the calendar as a NOTE per planned day —
 // "what should I eat today", derived from the sessions actually scheduled.
 // The deficit is periodized: the week averages to `daily_deficit_kcal`, but
@@ -170,6 +185,7 @@ export interface Config {
   ftp_sync: FtpSyncConfig;
   holidays: HolidaysConfig;
   fueling: FuelingConfig;
+  yoga: YogaConfig;
   blocks?: TrainingBlock[]; // season blocks, sorted and non-overlapping; absent ⇒ no season layer
 }
 
@@ -221,8 +237,10 @@ export interface Activity {
 // --- Scheduler ---
 
 // "travel" is the zero-load holiday placeholder (holidays.mode: placeholder) —
-// pushed to the calendar like a workout, but carries no TSS/IF.
-export type WorkoutType = "cycling" | "sweet_spot" | "weights" | "rest" | "travel";
+// pushed to the calendar like a workout, but carries no TSS/IF. "yoga" is the
+// recovery/mobility add-on (config.yoga); it shares a day with a ride or rest
+// day and likewise carries no planned TSS/IF.
+export type WorkoutType = "cycling" | "sweet_spot" | "weights" | "rest" | "travel" | "yoga";
 
 export type CyclingIntensity = "easy" | "moderate" | "hard";
 
@@ -236,7 +254,7 @@ export interface PlannedWorkout {
   progressionStep?: number; // ladder rung for sweet-spot / interval sessions (src/workout.ts); absent ⇒ rung 0
   // Where the session sits in the cutting order when the week runs short:
   // 1 = keep first, higher = drop first (see PRIORITY_LABELS in src/scheduler.ts).
-  // Absent on rest days and travel placeholders.
+  // Absent on rest days, travel placeholders and yoga.
   priority?: number;
   // Planned-load targets, attached by the scheduler and pushed to Intervals.icu.
   load?: number; // planned TSS (icu_training_load)

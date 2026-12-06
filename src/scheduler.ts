@@ -62,6 +62,7 @@ export const PRIORITY_LABELS: Record<number, string> = {
   3: "first lift",
   4: "easy ride",
   5: "second lift",
+  6: "yoga",
 };
 
 export type FatigueLevel = "fresh" | "moderate" | "fatigued" | "very_fatigued";
@@ -143,6 +144,13 @@ function isHard(type: WorkoutType, intensity: CyclingIntensity | "hard"): boolea
 // What an existing calendar event counts as for placement constraints.
 export type ExistingEventKind = "weights" | "sweet_spot" | "hard_cycling" | "easy" | "other";
 
+// A yoga / mobility session on the calendar, planner-written or hand-added.
+// Such an event never locks its day: it is an add-on that shares a day with a
+// ride or rest day, so a day holding only yoga is still open for planning.
+export function isYogaEvent(e: IntervalsEvent): boolean {
+  return e.type === "Yoga" || /\byoga\b/i.test(e.name);
+}
+
 // Classify an existing calendar event so locked days participate in the
 // scheduler's constraints instead of being invisible. Name patterns cover
 // planner-written events and hand-added ones; planned IF is the fallback for
@@ -150,6 +158,7 @@ export type ExistingEventKind = "weights" | "sweet_spot" | "hard_cycling" | "eas
 export function classifyExistingEvent(e: IntervalsEvent): ExistingEventKind {
   if (e.category === "NOTE") return "other"; // rest-day notes carry no training stress
   if (e.category === "HOLIDAY") return "other"; // travel banners carry no training stress, whatever their name says
+  if (isYogaEvent(e)) return "other"; // "Recovery Yoga" is not a ride, easy or otherwise
   if (e.category?.startsWith("RACE")) return "hard_cycling";
   if (e.type === "WeightTraining" || /strength|weights/i.test(e.name)) return "weights";
   if (/sweet ?spot/i.test(e.name)) return "sweet_spot";
@@ -265,6 +274,7 @@ export function schedule(input: SchedulerInput): PlannedWorkout[] {
   const occupiedDates = new Set([
     ...existingEvents
       .filter((e) => !(e.category === "HOLIDAY" && holidaySet.has(dayKey(e.start_date_local))))
+      .filter((e) => !isYogaEvent(e))
       .map((e) => dayKey(e.start_date_local)),
     ...(completedDates ?? []).map(dayKey),
   ]);
@@ -281,6 +291,8 @@ export function schedule(input: SchedulerInput): PlannedWorkout[] {
   // gap math but not in this week's quotas.
   const existingHardDays = new Set<number>();
   const existingWeightDays: number[] = [];
+  const existingQualityDays = new Set<number>();
+  const existingYogaDays = new Set<number>();
   let existingSweetSpots = 0;
   let existingHardRides = 0;
   // A long endurance ride already on this week's calendar must suppress the
@@ -294,6 +306,10 @@ export function schedule(input: SchedulerInput): PlannedWorkout[] {
     if (e.category === "HOLIDAY") continue; // no training stress, and "Long weekend away" must not eat the long-ride promotion
     const idx = dayDiff(startDate, dayKey(e.start_date_local));
     if (idx >= days) continue;
+    if (isYogaEvent(e)) {
+      if (idx >= 0) existingYogaDays.add(idx);
+      continue;
+    }
     if (idx >= 0 && /\blong\b/i.test(e.name)) {
       hasExistingLongRide = true;
       existingLongIdx = idx;
@@ -303,9 +319,12 @@ export function schedule(input: SchedulerInput): PlannedWorkout[] {
     existingHardDays.add(idx);
     if (kind === "weights") {
       existingWeightDays.push(idx);
-    } else if (idx >= 0) {
-      if (kind === "sweet_spot") existingSweetSpots++;
-      else existingHardRides++;
+    } else {
+      existingQualityDays.add(idx);
+      if (idx >= 0) {
+        if (kind === "sweet_spot") existingSweetSpots++;
+        else existingHardRides++;
+      }
     }
   }
 
@@ -621,6 +640,7 @@ export function schedule(input: SchedulerInput): PlannedWorkout[] {
   const typeRank = (t: WorkoutType): number => {
     if (t === "rest") return 0;
     if (t === "cycling" || t === "sweet_spot") return 1;
+    if (t === "yoga") return 3; // the evening session, after any ride
     return 2; // weights / travel
   };
   const out: PlannedWorkout[] = [];
@@ -659,7 +679,7 @@ export function schedule(input: SchedulerInput): PlannedWorkout[] {
   // light week, not a shortfall to ride off.
   const fixedDays = dates.filter((d) => occupiedDates.has(d));
   const loadUnknown = (d: string): boolean => {
-    const onDay = existingEvents.filter((e) => dayKey(e.start_date_local) === d);
+    const onDay = existingEvents.filter((e) => dayKey(e.start_date_local) === d && !isYogaEvent(e));
     return (
       onDay.length === 0 ||
       onDay.some(
@@ -701,7 +721,11 @@ export function schedule(input: SchedulerInput): PlannedWorkout[] {
   // before the priority pass, so a lift turned into a ride ranks as a ride.
   if (bikeFloorHours !== undefined) {
     const fixedEvents = existingEvents.filter(
-      (e) => inWindow(e) && e.category === "WORKOUT" && classifyExistingEvent(e) !== "weights",
+      (e) =>
+        inWindow(e) &&
+        e.category === "WORKOUT" &&
+        !isYogaEvent(e) &&
+        classifyExistingEvent(e) !== "weights",
     );
     const unknown =
       fixedEvents.some((e) => typeof e.moving_time !== "number") ||
@@ -739,7 +763,77 @@ export function schedule(input: SchedulerInput): PlannedWorkout[] {
       w.priority = i === longIdx ? 2 : 4;
     }
   });
+
+  // Phase Y: yoga. Runs last, on the finished week, so it sees every lift,
+  // quality ride and rest day where it will actually be. Inserted after the
+  // priority pass, which indexes `out` by position.
+  if (config.yoga.enabled) {
+    const yoga = placeYoga(out, dates, available, existingQualityDays, existingYogaDays, config);
+    out.push(...yoga);
+    // Stable sort: same-day entries keep their order, and yoga (pushed last)
+    // stays after the day's ride, as the evening session.
+    out.sort((a, b) => a.date.localeCompare(b.date));
+  }
   return out;
+}
+
+// Pick the week's yoga days and build their entries. A day qualifies when it
+// is open to the planner, holds no lift or quality ride (yoga is recovery, not
+// a third session stacked on a hard day), is not the day before a quality
+// ride, and has no yoga already. Rest days go first, then easy rides, then the
+// long ride; non-adjacent days are preferred so sessions spread across the
+// week, and adjacent ones are used only when the quota can't be met otherwise.
+// Yoga already on the calendar this week counts toward the quota.
+function placeYoga(
+  out: PlannedWorkout[],
+  dates: string[],
+  available: number[],
+  existingQualityDays: Set<number>,
+  existingYogaDays: Set<number>,
+  config: Config,
+): PlannedWorkout[] {
+  const yogaCfg = config.yoga;
+  const remaining = yogaCfg.sessions_per_week - existingYogaDays.size;
+  if (remaining <= 0) return [];
+  const onDay = (i: number): PlannedWorkout[] => out.filter((w) => w.date === dates[i]);
+  const isQuality = (w: PlannedWorkout): boolean =>
+    w.type === "sweet_spot" || (w.type === "cycling" && w.intensity === "hard");
+  const qualityDay = (i: number): boolean =>
+    existingQualityDays.has(i) || (i >= 0 && i < dates.length && onDay(i).some(isQuality));
+  const rank = (i: number): number => {
+    const ws = onDay(i);
+    if (ws.length === 0 || ws.every((w) => w.type === "rest")) return 0;
+    if (ws.some((w) => w.priority === 2)) return 2; // the long ride
+    return 1;
+  };
+  const candidates = available
+    .filter((i) => {
+      const ws = onDay(i);
+      if (existingYogaDays.has(i)) return false;
+      if (ws.some((w) => w.type === "weights" || w.type === "travel" || isQuality(w))) return false;
+      return !qualityDay(i + 1);
+    })
+    .sort((a, b) => rank(a) - rank(b) || a - b);
+
+  const chosen: number[] = [];
+  const taken = (): number[] => [...chosen, ...existingYogaDays];
+  for (const spread of [true, false]) {
+    for (const i of candidates) {
+      if (chosen.length >= remaining) break;
+      if (chosen.includes(i)) continue;
+      if (spread && taken().some((j) => Math.abs(i - j) < 2)) continue;
+      chosen.push(i);
+    }
+  }
+  return chosen.map((i) => ({
+    date: dates[i],
+    type: "yoga" as const,
+    name: yogaCfg.name,
+    description: yogaCfg.description,
+    intensity: "easy" as const,
+    durationMin: yogaCfg.duration_minutes,
+    priority: 6,
+  }));
 }
 
 // Longest an easy, long or unstructured hard ride may run on `date`: scheduling.weekday_max_minutes
@@ -843,7 +937,7 @@ function attachLoadTargets(
     const w = out[i];
     // Travel placeholders keep their fixed duration and stay load-free: a
     // holiday day must not count toward planned CTL.
-    if (w.type === "rest" || w.type === "travel") continue;
+    if (w.type === "rest" || w.type === "travel" || w.type === "yoga") continue;
     if (w.type === "weights") {
       w.durationMin = w.durationMin ?? config.weight_training.duration_minutes;
       continue;

@@ -115,6 +115,42 @@ sweet_spot:
     await expect(loadConfig(badLookback)).rejects.toThrow("holidays.lookback_days");
   });
 
+  it("leaves yoga off by default and accepts overrides", async () => {
+    const file = path.join(tmpDir, "config.yaml");
+    await fs.writeFile(file, VALID_YAML, "utf8");
+    const defaults = await loadConfig(file);
+    expect(defaults.yoga.enabled).toBe(false);
+    expect(defaults.yoga.sessions_per_week).toBe(2);
+
+    const on = path.join(tmpDir, "yoga.yaml");
+    await fs.writeFile(
+      on,
+      `${VALID_YAML}\nyoga:\n  enabled: true\n  sessions_per_week: 3\n  duration_minutes: 60\n`,
+      "utf8",
+    );
+    const config = await loadConfig(on);
+    expect(config.yoga).toMatchObject({
+      enabled: true,
+      sessions_per_week: 3,
+      duration_minutes: 60,
+    });
+    expect(config.yoga.name).toBe("Yoga");
+  });
+
+  it("rejects invalid yoga values", async () => {
+    for (const [body, field] of [
+      ["sessions_per_week: 8", "yoga.sessions_per_week"],
+      ["sessions_per_week: 1.5", "yoga.sessions_per_week"],
+      ["duration_minutes: 0", "yoga.duration_minutes"],
+      ['name: ""', "yoga.name"],
+      ["enabled: yes please", "yoga.enabled"],
+    ]) {
+      const file = path.join(tmpDir, `bad-${field}-${body.length}.yaml`);
+      await fs.writeFile(file, `${VALID_YAML}\nyoga:\n  ${body}\n`, "utf8");
+      await expect(loadConfig(file)).rejects.toThrow(field);
+    }
+  });
+
   it("accepts a max_weekly_ramp_pct override", async () => {
     const yaml = `
 weight_training:
