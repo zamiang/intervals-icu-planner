@@ -13,8 +13,13 @@ permissions:
 jobs:
   review:
     # Secrets are unavailable to pull_request runs from forks, so the review
-    # would always fail there — run it only for same-repo branches.
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    # would always fail there — run it only for same-repo branches. Dependabot
+    # PRs are skipped too: they get Dependabot secrets, not Actions secrets, so
+    # the OAuth token is empty, and the action refuses bot-opened PRs anyway.
+    # CI still runs on them; a dependency bump doesn't need a code review.
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
