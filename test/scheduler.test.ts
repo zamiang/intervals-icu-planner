@@ -9,6 +9,7 @@ import {
   downgradeOneTier,
   STACKED_LIFT_NOTE,
   OPTIONAL_LIFT_NOTE,
+  isYoga,
 } from "../src/scheduler.js";
 import { emptyDistribution, zoneLabel } from "../src/zones.js";
 import { computeReadiness, type ReadinessSignal } from "../src/readiness.js";
@@ -2474,6 +2475,26 @@ describe("yoga", () => {
     expect(yogaOf(plan)[0].date).not.toBe("2026-04-20");
     // The day still gets planned: yoga is an add-on, not the day's session.
     expect(plan.some((w) => w.date === "2026-04-20")).toBe(true);
+  });
+
+  it("counts yoga already done this week toward the quota", () => {
+    const plan = schedule(yogaInput({ completedYogaDates: ["2026-04-20"] }));
+    expect(yogaOf(plan)).toHaveLength(1);
+    expect(yogaOf(plan)[0].date).not.toBe("2026-04-20");
+  });
+
+  it("ignores completed yoga outside the window", () => {
+    const plan = schedule(yogaInput({ completedYogaDates: ["2026-04-13", "2026-04-27"] }));
+    expect(yogaOf(plan)).toHaveLength(2);
+  });
+
+  it("recognises yoga by type or by name, for events and activities alike", () => {
+    expect(isYoga({ type: "Yoga", name: "Morning flow" })).toBe(true);
+    expect(isYoga({ type: "Workout", name: "Yoga" })).toBe(true);
+    expect(isYoga({ type: "Other", name: "Evening yoga class" })).toBe(true);
+    expect(isYoga({ type: "Ride", name: "Easy Ride" })).toBe(false);
+    expect(isYoga({ type: "Workout" })).toBe(false);
+    expect(isYoga({ type: "Ride", name: "Yogananda loop" })).toBe(false);
   });
 
   it("classifies a calendar yoga session as carrying no training stress", () => {

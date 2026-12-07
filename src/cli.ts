@@ -8,6 +8,7 @@ import {
   effectiveFatigue,
   rampGuardTriggered,
   PRIORITY_LABELS,
+  isYoga,
 } from "./scheduler.js";
 import {
   computeReadiness,
@@ -653,12 +654,16 @@ export async function runPlan(
     ...new Set(
       activities
         // Yoga done this morning leaves the day open: it is an add-on, not
-        // the day's session (see isYogaEvent in src/scheduler.ts).
-        .filter((a) => a.type !== "Yoga")
+        // the day's session (see isYoga in src/scheduler.ts).
+        .filter((a) => !isYoga(a))
         .map((a) => a.start_date_local.slice(0, 10))
         .filter((d) => d >= today && d <= endStr),
     ),
   ];
+  const completedYogaDates = activities
+    .filter(isYoga)
+    .map((a) => a.start_date_local.slice(0, 10))
+    .filter((d) => d >= today && d <= endStr);
 
   const raceDate = resolveRaceDate(raceEvents, today, config.periodization.race_date);
   const weeksToRace = raceDate ? weeksUntil(today, raceDate) : undefined;
@@ -674,6 +679,7 @@ export async function runPlan(
     zoneDistribution,
     rampRatePct,
     completedDates,
+    completedYogaDates,
     weeksToRace,
     readiness,
     holidayDates: [...holidaySet],

@@ -225,6 +225,7 @@ export interface Activity {
   start_date_local: string; // ISO timestamp from the API; we don't trim it
   start_date: string; // UTC ISO timestamp ("...Z"); used to match against external logs (e.g. Hevy) without timezone guesswork
   type: string; // "Ride", "VirtualRide", "Run", etc.
+  name?: string; // activity title; absent when the API sends none
   icu_training_load: number; // TSS
   moving_time?: number; // seconds
   icu_intensity: number | null; // IF as a fraction, e.g. 0.89 (the API returns a percentage; normalized on read)
@@ -272,6 +273,7 @@ export interface SchedulerInput {
   completedDates?: string[]; // dates with a logged activity; locked like existing events. Callers pass YYYY-MM-DD, but the scheduler normalizes to the date prefix so timestamps are accepted too
   weeksToRace?: number; // whole weeks until the A race; undefined when no race is known
   readiness?: ReadinessSignal; // HRV/RHR readiness; absent ⇒ scheduler behaves exactly as before
+  completedYogaDates?: string[]; // dates in the window with a completed yoga activity; count toward config.yoga.sessions_per_week without locking the day
   holidayDates?: string[]; // dates covered by HOLIDAY calendar events; blocked out per config.holidays.mode. Absent ⇒ scheduler behaves exactly as before
   recentRideHours?: number; // average weekly ride hours over the trailing 14 days; input to a block's bike_floor_hours. Absent ⇒ that half of the gate abstains
 }

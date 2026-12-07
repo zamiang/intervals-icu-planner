@@ -289,6 +289,7 @@ export class IntervalsClient {
         start_date_local: typeof a.start_date_local === "string" ? a.start_date_local : "",
         start_date: typeof a.start_date === "string" ? a.start_date : "",
         type: typeof a.type === "string" ? a.type : "",
+        ...(typeof a.name === "string" ? { name: a.name } : {}),
         icu_training_load: typeof a.icu_training_load === "number" ? a.icu_training_load : 0,
         icu_intensity: normalizeIntensity(a.icu_intensity),
         icu_zone_times: zoneTimes,

@@ -144,11 +144,14 @@ function isHard(type: WorkoutType, intensity: CyclingIntensity | "hard"): boolea
 // What an existing calendar event counts as for placement constraints.
 export type ExistingEventKind = "weights" | "sweet_spot" | "hard_cycling" | "easy" | "other";
 
-// A yoga / mobility session on the calendar, planner-written or hand-added.
-// Such an event never locks its day: it is an add-on that shares a day with a
-// ride or rest day, so a day holding only yoga is still open for planning.
-export function isYogaEvent(e: IntervalsEvent): boolean {
-  return e.type === "Yoga" || /\byoga\b/i.test(e.name);
+// A yoga / mobility session: a calendar event (planner-written or hand-added)
+// or a completed activity. Matched by type or by name, since a watch or app
+// import can file a class named "Yoga" under a generic type such as Workout.
+// Yoga never locks its day: it is an add-on that shares a day with a ride or
+// rest day, so a day holding only yoga is still open for planning. The CLI's
+// completed-activity filter uses this same check, so the two can't disagree.
+export function isYoga(x: { type?: string; name?: string }): boolean {
+  return x.type === "Yoga" || /\byoga\b/i.test(x.name ?? "");
 }
 
 // Classify an existing calendar event so locked days participate in the
@@ -158,7 +161,7 @@ export function isYogaEvent(e: IntervalsEvent): boolean {
 export function classifyExistingEvent(e: IntervalsEvent): ExistingEventKind {
   if (e.category === "NOTE") return "other"; // rest-day notes carry no training stress
   if (e.category === "HOLIDAY") return "other"; // travel banners carry no training stress, whatever their name says
-  if (isYogaEvent(e)) return "other"; // "Recovery Yoga" is not a ride, easy or otherwise
+  if (isYoga(e)) return "other"; // "Recovery Yoga" is not a ride, easy or otherwise
   if (e.category?.startsWith("RACE")) return "hard_cycling";
   if (e.type === "WeightTraining" || /strength|weights/i.test(e.name)) return "weights";
   if (/sweet ?spot/i.test(e.name)) return "sweet_spot";
@@ -274,7 +277,7 @@ export function schedule(input: SchedulerInput): PlannedWorkout[] {
   const occupiedDates = new Set([
     ...existingEvents
       .filter((e) => !(e.category === "HOLIDAY" && holidaySet.has(dayKey(e.start_date_local))))
-      .filter((e) => !isYogaEvent(e))
+      .filter((e) => !isYoga(e))
       .map((e) => dayKey(e.start_date_local)),
     ...(completedDates ?? []).map(dayKey),
   ]);
@@ -306,7 +309,7 @@ export function schedule(input: SchedulerInput): PlannedWorkout[] {
     if (e.category === "HOLIDAY") continue; // no training stress, and "Long weekend away" must not eat the long-ride promotion
     const idx = dayDiff(startDate, dayKey(e.start_date_local));
     if (idx >= days) continue;
-    if (isYogaEvent(e)) {
+    if (isYoga(e)) {
       if (idx >= 0) existingYogaDays.add(idx);
       continue;
     }
@@ -326,6 +329,13 @@ export function schedule(input: SchedulerInput): PlannedWorkout[] {
         else existingHardRides++;
       }
     }
+  }
+
+  // Yoga already done inside the window counts toward the quota too, whether
+  // or not a calendar event was ever written for it.
+  for (const d of input.completedYogaDates ?? []) {
+    const idx = dayDiff(startDate, dayKey(d));
+    if (idx >= 0 && idx < days) existingYogaDays.add(idx);
   }
 
   // TSB sets the base tier; suppressed HRV/RHR readiness downgrades it one tier
@@ -679,7 +689,7 @@ export function schedule(input: SchedulerInput): PlannedWorkout[] {
   // light week, not a shortfall to ride off.
   const fixedDays = dates.filter((d) => occupiedDates.has(d));
   const loadUnknown = (d: string): boolean => {
-    const onDay = existingEvents.filter((e) => dayKey(e.start_date_local) === d && !isYogaEvent(e));
+    const onDay = existingEvents.filter((e) => dayKey(e.start_date_local) === d && !isYoga(e));
     return (
       onDay.length === 0 ||
       onDay.some(
@@ -724,7 +734,7 @@ export function schedule(input: SchedulerInput): PlannedWorkout[] {
       (e) =>
         inWindow(e) &&
         e.category === "WORKOUT" &&
-        !isYogaEvent(e) &&
+        !isYoga(e) &&
         classifyExistingEvent(e) !== "weights",
     );
     const unknown =

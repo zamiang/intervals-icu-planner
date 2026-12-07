@@ -318,6 +318,7 @@ describe("IntervalsClient", () => {
             start_date_local: "2026-04-19T08:00:00",
             start_date: "2026-04-19T12:00:00Z",
             type: "Ride",
+            name: "Easy Ride",
             icu_training_load: 78,
             icu_intensity: 0.82,
             icu_zone_times: [600, 1200, 1800, 600, 0, 0, 0],
@@ -345,6 +346,7 @@ describe("IntervalsClient", () => {
         start_date_local: "2026-04-19T08:00:00",
         start_date: "2026-04-19T12:00:00Z",
         type: "Ride",
+        name: "Easy Ride",
         icu_training_load: 78,
         icu_intensity: 0.82,
         icu_zone_times: [600, 1200, 1800, 600, 0, 0, 0],
@@ -357,6 +359,7 @@ describe("IntervalsClient", () => {
       expect(activities[1].icu_ss_time).toBeNull();
       expect(activities[1].icu_rolling_ftp).toBeNull(); // missing eFTP → null
       expect(activities[1].start_date).toBe(""); // missing start_date → "" (used by the Hevy matcher)
+      expect(activities[1]).not.toHaveProperty("name"); // missing name → absent, not ""
     });
 
     it("reads the VentEff custom field into vent_eff, nulling non-positive values", async () => {
