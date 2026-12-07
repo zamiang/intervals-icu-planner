@@ -255,7 +255,8 @@ export interface PlannedWorkout {
   progressionStep?: number; // ladder rung for sweet-spot / interval sessions (src/workout.ts); absent ⇒ rung 0
   // Where the session sits in the cutting order when the week runs short:
   // 1 = keep first, higher = drop first (see PRIORITY_LABELS in src/scheduler.ts).
-  // Absent on rest days, travel placeholders and yoga.
+  // Absent on rest days and travel placeholders. Yoga carries the last rung
+  // (6): it is added after the cutting pass and is always the first to go.
   priority?: number;
   // Planned-load targets, attached by the scheduler and pushed to Intervals.icu.
   load?: number; // planned TSS (icu_training_load)
@@ -273,6 +274,7 @@ export interface SchedulerInput {
   completedDates?: string[]; // dates with a logged activity; locked like existing events. Callers pass YYYY-MM-DD, but the scheduler normalizes to the date prefix so timestamps are accepted too
   weeksToRace?: number; // whole weeks until the A race; undefined when no race is known
   readiness?: ReadinessSignal; // HRV/RHR readiness; absent ⇒ scheduler behaves exactly as before
+  followingEvents?: IntervalsEvent[]; // calendar events on the day after the window; only a quality ride there is read (no yoga the evening before it)
   completedYogaDates?: string[]; // dates in the window with a completed yoga activity; count toward config.yoga.sessions_per_week without locking the day
   holidayDates?: string[]; // dates covered by HOLIDAY calendar events; blocked out per config.holidays.mode. Absent ⇒ scheduler behaves exactly as before
   recentRideHours?: number; // average weekly ride hours over the trailing 14 days; input to a block's bike_floor_hours. Absent ⇒ that half of the gate abstains

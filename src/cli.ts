@@ -583,6 +583,7 @@ export async function runPlan(
   const { today, dryRun, localAthlete } = opts;
   const log = opts.log ?? console.log;
   const endStr = addLocalDays(today, 6);
+  const dayAfterStr = addLocalDays(today, 7);
   const raceHorizonStr = addLocalDays(today, 364);
   const lookbackStr = addLocalDays(today, -28);
   const weekAgoStr = addLocalDays(today, -7);
@@ -611,6 +612,7 @@ export async function runPlan(
     raceEvents,
     rideSettings,
     holidayEvents,
+    followingEvents,
     remoteAthlete,
   ] = await Promise.all([
     intervals.getEvents(eventLookbackStr, endStr),
@@ -619,6 +621,9 @@ export async function runPlan(
     intervals.getEvents(today, raceHorizonStr),
     intervals.getRideSportSettings(),
     config.holidays.enabled ? intervals.getEvents(holidayLookbackStr, endStr) : Promise.resolve([]),
+    // The day after the window, fetched apart so nothing that reads `events`
+    // sees an eighth day: only the yoga placement looks at it.
+    config.yoga.enabled ? intervals.getEvents(dayAfterStr, dayAfterStr) : Promise.resolve([]),
     // The local profile covers this outright in the normal case. When it
     // doesn't, the account is asked — but a fuelling input must never take
     // down the plan push the Monday automation depends on, so a failure here
@@ -680,6 +685,7 @@ export async function runPlan(
     rampRatePct,
     completedDates,
     completedYogaDates,
+    followingEvents,
     weeksToRace,
     readiness,
     holidayDates: [...holidaySet],

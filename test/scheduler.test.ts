@@ -2495,6 +2495,61 @@ describe("yoga", () => {
     expect(isYoga({ type: "Ride", name: "Easy Ride" })).toBe(false);
     expect(isYoga({ type: "Workout" })).toBe(false);
     expect(isYoga({ type: "Ride", name: "Yogananda loop" })).toBe(false);
+    // The name only decides when the type is generic.
+    expect(isYoga({ type: "Ride", name: "Yoga legs ride" })).toBe(false);
+    expect(isYoga({ type: "WeightTraining", name: "Strength + yoga cooldown" })).toBe(false);
+    expect(isYoga({ type: "Note", name: "Yoga tonight?" })).toBe(false);
+    expect(isYoga({ name: "Yoga" })).toBe(true);
+  });
+
+  it("treats a ride named like yoga as a ride: it locks its day", () => {
+    const ride: IntervalsEvent = {
+      start_date_local: "2026-04-22T00:00:00",
+      name: "Yoga legs ride",
+      category: "WORKOUT",
+      type: "Ride",
+    };
+    const plan = schedule(yogaInput({ existingEvents: [ride] }));
+    expect(plan.some((w) => w.date === "2026-04-22")).toBe(false);
+  });
+
+  it("keeps yoga off the last evening before a quality ride beyond the window", () => {
+    // Fill days 0-5 so only the last day (Sun 4/26) is open to the planner.
+    const locked: IntervalsEvent[] = [20, 21, 22, 23, 24, 25].map((d) => ({
+      start_date_local: `2026-04-${d}T00:00:00`,
+      name: "Easy Ride",
+      category: "WORKOUT",
+      type: "Ride",
+      icu_training_load: 48,
+    }));
+    const vo2Monday: IntervalsEvent = {
+      start_date_local: "2026-04-27T00:00:00",
+      name: "VO2 Max Intervals",
+      category: "WORKOUT",
+      type: "Ride",
+    };
+    const without = schedule(yogaInput({ existingEvents: locked }));
+    expect(yogaOf(without).map((w) => w.date)).toEqual(["2026-04-26"]);
+    const withNext = schedule(yogaInput({ existingEvents: locked, followingEvents: [vo2Monday] }));
+    expect(yogaOf(withNext)).toHaveLength(0);
+  });
+
+  it("reads only a quality ride from the day after, and only that day", () => {
+    const easyNext: IntervalsEvent = {
+      start_date_local: "2026-04-27T00:00:00",
+      name: "Easy Ride",
+      category: "WORKOUT",
+      type: "Ride",
+    };
+    const qualityLater: IntervalsEvent = {
+      start_date_local: "2026-04-28T00:00:00",
+      name: "Sweet Spot Intervals",
+      category: "WORKOUT",
+      type: "Ride",
+    };
+    const base = schedule(yogaInput());
+    const plan = schedule(yogaInput({ followingEvents: [easyNext, qualityLater] }));
+    expect(plan).toEqual(base);
   });
 
   it("classifies a calendar yoga session as carrying no training stress", () => {

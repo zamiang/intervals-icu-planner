@@ -144,14 +144,21 @@ function isHard(type: WorkoutType, intensity: CyclingIntensity | "hard"): boolea
 // What an existing calendar event counts as for placement constraints.
 export type ExistingEventKind = "weights" | "sweet_spot" | "hard_cycling" | "easy" | "other";
 
+// Types a watch or app import may file a class under when it has no yoga
+// type of its own. Only these let the name decide; anything typed as a ride,
+// lift or note is that, whatever its name says ("Yoga legs ride" is a ride).
+const GENERIC_TYPES = new Set(["", "Workout", "Other"]);
+
 // A yoga / mobility session: a calendar event (planner-written or hand-added)
-// or a completed activity. Matched by type or by name, since a watch or app
-// import can file a class named "Yoga" under a generic type such as Workout.
-// Yoga never locks its day: it is an add-on that shares a day with a ride or
-// rest day, so a day holding only yoga is still open for planning. The CLI's
-// completed-activity filter uses this same check, so the two can't disagree.
+// or a completed activity. Matched by type, or by name when the type is
+// generic, since a Garmin or Strava import can file a class named "Yoga" as
+// Workout. Yoga never locks its day: it is an add-on that shares a day with a
+// ride or rest day, so a day holding only yoga is still open for planning. The
+// CLI's completed-activity filter uses this same check, so the two can't
+// disagree.
 export function isYoga(x: { type?: string; name?: string }): boolean {
-  return x.type === "Yoga" || /\byoga\b/i.test(x.name ?? "");
+  if (x.type === "Yoga") return true;
+  return GENERIC_TYPES.has(x.type ?? "") && /\byoga\b/i.test(x.name ?? "");
 }
 
 // Classify an existing calendar event so locked days participate in the
@@ -329,6 +336,14 @@ export function schedule(input: SchedulerInput): PlannedWorkout[] {
         else existingHardRides++;
       }
     }
+  }
+
+  // A quality ride already on the calendar the day after the window still
+  // rules out yoga on the window's last evening (placeYoga's day-before check).
+  for (const e of input.followingEvents ?? []) {
+    if (dayDiff(startDate, dayKey(e.start_date_local)) !== days) continue;
+    const kind = classifyExistingEvent(e);
+    if (kind === "sweet_spot" || kind === "hard_cycling") existingQualityDays.add(days);
   }
 
   // Yoga already done inside the window counts toward the quota too, whether

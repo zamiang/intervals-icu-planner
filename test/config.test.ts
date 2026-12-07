@@ -135,6 +135,10 @@ sweet_spot:
       duration_minutes: 60,
     });
     expect(config.yoga.name).toBe("Yoga");
+
+    const padded = path.join(tmpDir, "yoga-padded.yaml");
+    await fs.writeFile(padded, `${VALID_YAML}\nyoga:\n  name: "  Evening Yoga  "\n`, "utf8");
+    expect((await loadConfig(padded)).yoga.name).toBe("Evening Yoga");
   });
 
   it("rejects invalid yoga values", async () => {
@@ -144,6 +148,9 @@ sweet_spot:
       ["duration_minutes: 0", "yoga.duration_minutes"],
       ['name: ""', "yoga.name"],
       ["enabled: yes please", "yoga.enabled"],
+      ["duration_minutes: .inf", "yoga.duration_minutes"],
+      ["duration_minutes: .nan", "yoga.duration_minutes"],
+      ["session_per_week: 3", "yoga has unknown key(s): session_per_week"],
     ]) {
       const file = path.join(tmpDir, `bad-${field}-${body.length}.yaml`);
       await fs.writeFile(file, `${VALID_YAML}\nyoga:\n  ${body}\n`, "utf8");
