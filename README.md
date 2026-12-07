@@ -85,6 +85,13 @@ Workout definitions and scheduling rules live in `config.yaml`:
   fuel note: `deficit_day` or `fuel_day` (picked by the same classification that
   sets the day's calories), plus `fuelled_ride` lines on any day with an on-bike
   carb target. Empty lists print nothing.
+- `yoga` — optional recovery/mobility sessions added on top of the week
+  (`enabled`, default `false`; `sessions_per_week`, default `2`; `name`,
+  `duration_minutes`, `description`). Placed last: rest days first, then
+  easy-ride days as the evening session, never on a lift or quality-ride day
+  and never the day before a quality ride. Pushed as a `Yoga` event with a
+  duration but no planned TSS. Yoga already on the calendar counts toward the
+  quota, and neither it nor yoga done today locks the day for other sessions.
 - `periodization` — race-taper behavior. Within `taper_weeks` of your race
   (the earliest upcoming `RACE_A` event on your Intervals.icu calendar, or the
   `race_date` fallback), strength drops to one shorter taper session per week

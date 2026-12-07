@@ -334,6 +334,26 @@ ftp_sync:
   enabled: true
   max_change_pct: 10
 
+# Yoga / mobility, added on top of the week rather than given a day of its own
+# (started Dec 2026). The scheduler places it last: rest days first, then
+# easy-ride days as the evening session, never on a lift or quality-ride day,
+# and never the day before a quality ride. It is pushed with no planned TSS:
+# Intervals.icu scores the finished session from heart rate (~15 TSS for an
+# hour of gentle flow), and a planned load would only inflate projected CTL.
+# Yoga on the calendar or already done today never locks its day.
+yoga:
+  enabled: true
+  sessions_per_week: 2
+  name: "Yoga"
+  duration_minutes: 60
+  description: |
+    Recovery / mobility yoga — gentle flow, yin or restorative. Not hot or
+    power yoga: those are a training session, and this is the opposite.
+    Spend the time where riding closes you up: hip flexors, hamstrings,
+    glutes (pigeon), thoracic spine and chest. Breathe slowly through the
+    nose; it should leave you calmer and looser, not tired. On an easy-ride
+    day do it in the evening, after the ride.
+
 # Holiday awareness: days covered by an Intervals.icu HOLIDAY calendar event
 # are blocked out of the week instead of scheduled — no rides pushed while
 # traveling. mode "skip" leaves those days empty (the holiday banner already

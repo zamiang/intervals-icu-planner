@@ -39,7 +39,10 @@ const RIDDEN: Record<WorkoutType, boolean> = {
   weights: false,
   rest: false,
   travel: false,
+  yoga: false,
 };
+
+const YOGA_KCAL_PER_HOUR = 120;
 
 export function isRide(type: WorkoutType): boolean {
   return RIDDEN[type];
@@ -114,6 +117,13 @@ export function sessionKcal(w: PlannedWorkout, ftp: number, cfg: FuelingConfig):
     case "rest":
     case "travel":
       return 0;
+    case "yoga":
+      // Flat rate, like weights: gentle flow is ~2.5 METs, roughly 1.5 kcal
+      // per kg per hour once the resting rate (already in maintenance) is
+      // netted out, so 120 kcal/h fits an athlete near 80 kg. It is small
+      // enough that the error for a lighter or heavier rider stays under
+      // ~30 kcal on the day.
+      return Math.round(YOGA_KCAL_PER_HOUR * hours);
     case "cycling":
     case "sweet_spot": {
       const intensityFactor = w.intensityFactor;

@@ -14,6 +14,7 @@ import type {
   StrengthRoutine,
   TrainingBlock,
   WorkoutDefinition,
+  YogaConfig,
 } from "./types.js";
 
 const HARD_ZONES: readonly HardZone[] = ["threshold", "vo2", "anaerobic"];
@@ -58,6 +59,18 @@ const HOLIDAYS_DEFAULTS: HolidaysConfig = {
   enabled: true,
   mode: "skip",
   lookback_days: 60,
+};
+
+const YOGA_DEFAULTS: YogaConfig = {
+  enabled: false,
+  sessions_per_week: 2,
+  name: "Yoga",
+  duration_minutes: 45,
+  description:
+    "Recovery / mobility yoga — gentle flow or yin, not hot or power yoga. " +
+    "Prioritise hips, hamstrings, thoracic spine and chest: the places a " +
+    "riding position closes up. Breathe slowly through the nose; it should " +
+    "leave you calmer and looser, not tired.",
 };
 
 const FUELING_DEFAULTS: FuelingConfig = {
@@ -388,6 +401,56 @@ function validateHolidays(raw: unknown): Partial<HolidaysConfig> {
   return out;
 }
 
+function validateYoga(raw: unknown): Partial<YogaConfig> {
+  if (raw == null) return {};
+  if (typeof raw !== "object") {
+    throw new Error("yoga must be an object");
+  }
+  const obj = raw as Record<string, unknown>;
+  // A misspelt key (session_per_week) would otherwise fall back to the default
+  // with no warning, so unknown keys are an error here.
+  const known = new Set(Object.keys(YOGA_DEFAULTS));
+  const unknown = Object.keys(obj).filter((k) => !known.has(k));
+  if (unknown.length > 0) {
+    throw new Error(
+      `yoga has unknown key(s): ${unknown.join(", ")} (expected ${[...known].join(", ")})`,
+    );
+  }
+  const out: Partial<YogaConfig> = {};
+  if (obj.enabled !== undefined) {
+    if (typeof obj.enabled !== "boolean") throw new Error("yoga.enabled must be a boolean");
+    out.enabled = obj.enabled;
+  }
+  if (obj.sessions_per_week !== undefined) {
+    const n = obj.sessions_per_week;
+    if (typeof n !== "number" || !Number.isInteger(n) || n < 0 || n > 7) {
+      throw new Error("yoga.sessions_per_week must be an integer from 0 to 7");
+    }
+    out.sessions_per_week = n;
+  }
+  if (obj.name !== undefined) {
+    if (typeof obj.name !== "string" || obj.name.trim() === "") {
+      throw new Error("yoga.name must be a non-empty string");
+    }
+    out.name = obj.name.trim();
+  }
+  if (obj.duration_minutes !== undefined) {
+    if (
+      typeof obj.duration_minutes !== "number" ||
+      !Number.isFinite(obj.duration_minutes) ||
+      obj.duration_minutes <= 0
+    ) {
+      throw new Error("yoga.duration_minutes must be a positive number");
+    }
+    out.duration_minutes = obj.duration_minutes;
+  }
+  if (obj.description !== undefined) {
+    if (typeof obj.description !== "string") throw new Error("yoga.description must be a string");
+    out.description = obj.description;
+  }
+  return out;
+}
+
 function validatePeriodization(raw: unknown): Partial<PeriodizationConfig> {
   if (raw == null) return {};
   if (typeof raw !== "object") {
@@ -625,6 +688,11 @@ export async function loadConfig(filePath: string): Promise<Config> {
     );
   }
 
+  const yoga: YogaConfig = {
+    ...YOGA_DEFAULTS,
+    ...validateYoga(doc.yoga),
+  };
+
   const blocks = validateBlocks(doc.blocks);
 
   return {
@@ -640,6 +708,7 @@ export async function loadConfig(filePath: string): Promise<Config> {
     ftp_sync,
     holidays,
     fueling,
+    yoga,
     blocks,
   };
 }
