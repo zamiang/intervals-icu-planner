@@ -228,7 +228,8 @@ scheduling:
 # the focus while its dates are live (inclusive), then lets go by itself. Keys
 # a block omits fall back to the top-level settings. Blocks must not overlap.
 #   hard_zone_focus — overrides scheduling.hard_zone_focus (null = deficit pick)
-#   secondary_zone  — needs hard_zone_focus. On a fresh week (two quality days)
+#   secondary_zone  — needs hard_zone_focus set on the same block (an inherited
+#                     top-level focus doesn't count). On a fresh week (two quality days)
 #                     the slot that otherwise rides sweet spot rides this zone,
 #                     so the week gets focus + secondary. Moderate weeks (one
 #                     quality day) ride the focus; fatigued weeks keep the

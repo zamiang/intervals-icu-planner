@@ -2618,6 +2618,25 @@ describe("block secondary_zone", () => {
     expect([...zones(r)].sort()).toEqual(["sweet_spot", "threshold"]);
   });
 
+  it("keeps sweet spot in the slot when the week already holds a hard ride", () => {
+    const r = schedule(
+      makeInput({
+        trainingLoad: { ctl: 50, atl: 40, tsb: 10 },
+        config: withThresholdBlock("vo2"),
+        existingEvents: [
+          {
+            id: 1,
+            start_date_local: "2026-04-22",
+            name: "FTP Test (20 min)",
+            category: "WORKOUT",
+            type: "Ride",
+          },
+        ],
+      }),
+    );
+    expect(zones(r)).toEqual(["sweet_spot"]);
+  });
+
   it("rides only the focus on a moderate week", () => {
     const r = schedule(
       makeInput({ trainingLoad: { ctl: 50, atl: 48, tsb: 2 }, config: withThresholdBlock("vo2") }),

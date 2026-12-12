@@ -60,6 +60,9 @@ export function estimateIntensityFactor(groups: StepGroup[]): number {
   for (const g of groups) {
     if (g.smooth) {
       const cycleMin = g.steps.reduce((t, st) => t + st.min, 0);
+      // NP's 30-s window only averages away cycles about its own length; a
+      // longer on/off cycle must be weighted step by step.
+      if (cycleMin > 1) throw new Error(`smooth group "${g.title}" has a ${cycleMin}-min cycle`);
       const mean = g.steps.reduce((t, st) => t + st.min * ((st.lo + st.hi) / 200), 0) / cycleMin;
       minutes += g.reps * cycleMin;
       weighted += g.reps * cycleMin * mean ** 4;

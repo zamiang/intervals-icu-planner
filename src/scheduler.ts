@@ -498,10 +498,15 @@ export function schedule(input: SchedulerInput): PlannedWorkout[] {
   // A block's secondary_zone takes the same slot on a fresh week, so a
   // threshold block still gets one VO2 dose: focus on the Phase 2 hard day,
   // secondary here. Moderate weeks keep the focus; fatigued weeks keep sweet
-  // spot.
+  // spot. Like the moderate-week focus, it needs a week with no hard ride on
+  // the calendar yet: an FTP test, race or hand-added interval session already
+  // is the week's interval dose, so the slot stays the lighter sweet spot.
+  const noExistingHard = existingHardRides === 0;
   const moderateFocus =
-    intensity === "moderate" && existingHardRides === 0 ? hardZoneFocusOn(startDate, config) : null;
-  const slotZone = moderateFocus ?? (intensity === "hard" ? (block?.secondary_zone ?? null) : null);
+    intensity === "moderate" && noExistingHard ? hardZoneFocusOn(startDate, config) : null;
+  const slotZone =
+    moderateFocus ??
+    (intensity === "hard" && noExistingHard ? (block?.secondary_zone ?? null) : null);
   let lcIdx: number | undefined;
   if (!veryFatigued && existingSweetSpots === 0) {
     const lcCandidates = available.filter(

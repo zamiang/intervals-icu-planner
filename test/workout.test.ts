@@ -5,6 +5,7 @@ import {
   hardIntervalWorkout,
   structuredWorkoutFor,
   INTERVAL_LADDERS,
+  estimateIntensityFactor,
   VO2_30_15_LADDER,
   strengthReps,
 } from "../src/workout.js";
@@ -84,6 +85,22 @@ describe("hardIntervalWorkout", () => {
     // estimate sits just above sweet spot, as the 30/15 sets ride.
     expect(hardIntervalWorkout("vo2").intensityFactor).toBe(0.8);
     expect(hardIntervalWorkout("vo2", 3).intensityFactor).toBe(0.85);
+  });
+
+  it("refuses to smooth a cycle longer than NP's window", () => {
+    expect(() =>
+      estimateIntensityFactor([
+        {
+          title: "Long",
+          reps: 3,
+          smooth: true,
+          steps: [
+            { min: 1, lo: 120, hi: 120, label: "on" },
+            { min: 1, lo: 50, hi: 50, label: "off" },
+          ],
+        },
+      ]),
+    ).toThrow(/2-min cycle/);
   });
 
   it("builds a threshold session at 95-102% FTP", () => {
