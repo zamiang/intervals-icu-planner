@@ -509,6 +509,21 @@ function validateBlocks(raw: unknown): TrainingBlock[] {
       }
       block.hard_zone_focus = v as HardZone | null;
     }
+    if (obj.secondary_zone !== undefined) {
+      const v = obj.secondary_zone;
+      if (!HARD_ZONES.includes(v as HardZone)) {
+        throw new Error(`${where}.secondary_zone must be one of: ${HARD_ZONES.join(", ")}`);
+      }
+      // Without a focus the hard day is a deficit pick, which already avoids
+      // repeating a zone; the secondary exists to pair with a fixed focus.
+      if (!block.hard_zone_focus) {
+        throw new Error(`${where}.secondary_zone needs a hard_zone_focus`);
+      }
+      if (v === block.hard_zone_focus) {
+        throw new Error(`${where}.secondary_zone must differ from hard_zone_focus`);
+      }
+      block.secondary_zone = v as HardZone;
+    }
     if (obj.progression !== undefined) {
       if (typeof obj.progression !== "boolean") {
         throw new Error(`${where}.progression must be true or false`);

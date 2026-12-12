@@ -228,6 +228,12 @@ scheduling:
 # the focus while its dates are live (inclusive), then lets go by itself. Keys
 # a block omits fall back to the top-level settings. Blocks must not overlap.
 #   hard_zone_focus — overrides scheduling.hard_zone_focus (null = deficit pick)
+#   secondary_zone  — needs hard_zone_focus set on the same block (an inherited
+#                     top-level focus doesn't count). On a fresh week (two quality days)
+#                     the slot that otherwise rides sweet spot rides this zone,
+#                     so the week gets focus + secondary. Moderate weeks (one
+#                     quality day) ride the focus; fatigued weeks keep the
+#                     gentler sweet spot.
 #   progression     — true climbs the sweet-spot / interval ladders
 #                     (src/workout.ts) and grows the long ride +15 min, one
 #                     step every two block weeks; a back-off week repeats the
@@ -274,9 +280,18 @@ blocks:
   # lifts a week, but riding comes first — after 14 days averaging under
   # bike_floor_hours the week gets one lift. Delete bike_floor_hours to always
   # plan two.
+  #
+  # Threshold build (from 2026-12-12): FTP is ~215-225 W against a 235 W peak,
+  # and the autumn VO2 block raised the ceiling, so winter turns to the most
+  # specific FTP work — threshold reps progressing 4x8 -> 3x12 -> 4x10 -> 2x20
+  # -> 3x15 at 95-102% FTP. Fresh weeks add one VO2 dose as Rønnestad-style
+  # 30/15 sets (2x10 -> 3x13), which beat 4-5 min reps for trained cyclists and
+  # are easier to finish. Moderate weeks ride threshold only.
   - name: "Winter base"
     start_date: "2026-12-07"
     end_date: "2027-02-28"
+    hard_zone_focus: threshold
+    secondary_zone: vo2
     ctl_floor: 48
     progression: true
     weight_sessions: 2

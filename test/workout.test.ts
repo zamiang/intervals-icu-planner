@@ -5,6 +5,8 @@ import {
   hardIntervalWorkout,
   structuredWorkoutFor,
   INTERVAL_LADDERS,
+  estimateIntensityFactor,
+  VO2_30_15_LADDER,
   strengthReps,
 } from "../src/workout.js";
 import type { PlannedWorkout } from "../src/types.js";
@@ -54,13 +56,51 @@ describe("sweetSpotWorkout", () => {
 });
 
 describe("hardIntervalWorkout", () => {
-  it("builds a VO2 Max session with power targets off stored FTP", () => {
+  it("builds a VO2 Max session as 30/15 sets with power targets off stored FTP", () => {
     const w = hardIntervalWorkout("vo2");
-    expect(w.text).toContain("Main Set 5x");
-    expect(w.text).toContain("3m 110-118% VO2 Max");
+    expect(w.text).toContain("Set 1 10x\n- 30s 115-125% VO2 Max 30s hard\n- 15s 50-55% 15s easy");
+    expect(w.text).toContain("Set 2 10x");
+    expect(w.text).not.toContain("Set 3");
     expect(w.text).not.toContain("HR"); // power-targeted, not HR
-    // 12 warmup + 2x(0.5+0.5) openers + 5x(3+3) main + 8 cooldown = 52
-    expect(w.minutes).toBe(52);
+    // 12 warmup + 2 openers + 3 settle + 2x10x0.75 sets + 3 between + 8 cooldown = 43
+    expect(w.minutes).toBe(43);
+  });
+
+  it("climbs the 30/15 ladder from 2x10 to 3x13 and holds there", () => {
+    const work = (step: number): number =>
+      (hardIntervalWorkout("vo2", step).text.match(/VO2 Max 30s hard/g) ?? []).length;
+    const sets = (step: number): number =>
+      (hardIntervalWorkout("vo2", step).text.match(/^Set \d+ (\d+)x/gm) ?? [])
+        .map((l) => Number(/(\d+)x/.exec(l)![1]))
+        .reduce((a, b) => a + b, 0);
+    expect(VO2_30_15_LADDER.map((r) => r.sets * r.reps)).toEqual([20, 30, 36, 39]);
+    for (let i = 1; i < VO2_30_15_LADDER.length; i++) expect(sets(i)).toBeGreaterThan(sets(i - 1));
+    expect(sets(3)).toBe(39);
+    expect(work(3)).toBe(3); // one step line per set
+    expect(hardIntervalWorkout("vo2", 99).text).toBe(hardIntervalWorkout("vo2", 3).text);
+  });
+
+  it("smooths 30/15 cycles in the IF estimate the way NP's 30-s window does", () => {
+    // 4th-power weighting each 30 s step would read ~0.9+; the smoothed
+    // estimate sits just above sweet spot, as the 30/15 sets ride.
+    expect(hardIntervalWorkout("vo2").intensityFactor).toBe(0.8);
+    expect(hardIntervalWorkout("vo2", 3).intensityFactor).toBe(0.85);
+  });
+
+  it("refuses to smooth a cycle longer than NP's window", () => {
+    expect(() =>
+      estimateIntensityFactor([
+        {
+          title: "Long",
+          reps: 3,
+          smooth: true,
+          steps: [
+            { min: 1, lo: 120, hi: 120, label: "on" },
+            { min: 1, lo: 50, hi: 50, label: "off" },
+          ],
+        },
+      ]),
+    ).toThrow(/2-min cycle/);
   });
 
   it("builds a threshold session at 95-102% FTP", () => {
@@ -81,7 +121,6 @@ describe("hardIntervalWorkout", () => {
     // NP weights hard efforts by the 4th power, so a short VO2 session reads
     // harder than a longer sweet-spot one despite a lower average power.
     expect(sweetSpotWorkout().intensityFactor).toBe(0.8);
-    expect(hardIntervalWorkout("vo2").intensityFactor).toBe(0.87);
     expect(hardIntervalWorkout("threshold").intensityFactor).toBe(0.84);
     for (const z of ["threshold", "vo2", "anaerobic"] as const) {
       const ifv = hardIntervalWorkout(z).intensityFactor;
@@ -95,7 +134,7 @@ describe("hardIntervalWorkout", () => {
       const m = /Main Set (\d+)x\n- (\d+)m/.exec(text)!;
       return Number(m[1]) * Number(m[2]);
     };
-    for (const z of ["threshold", "vo2", "anaerobic"] as const) {
+    for (const z of ["threshold", "anaerobic"] as const) {
       const ladder = INTERVAL_LADDERS[z];
       for (let i = 1; i < ladder.length; i++) {
         expect(work(hardIntervalWorkout(z, i).text)).toBeGreaterThanOrEqual(
@@ -104,7 +143,9 @@ describe("hardIntervalWorkout", () => {
       }
       expect(hardIntervalWorkout(z, 99).text).toBe(hardIntervalWorkout(z, ladder.length - 1).text);
     }
-    expect(hardIntervalWorkout("vo2", 4).text).toContain("Main Set 5x\n- 5m 105-112% VO2 Max");
+    expect(hardIntervalWorkout("threshold", 4).text).toContain(
+      "Main Set 3x\n- 15m 95-100% Threshold",
+    );
     expect(sweetSpotWorkout(2).text).toContain("Main Set 2x\n- 20m 88-94% Sweet spot");
     expect(sweetSpotWorkout(3).text).toContain("20m 90-95%");
     expect(sweetSpotWorkout(-1).text).toBe(sweetSpotWorkout(0).text);
@@ -114,7 +155,7 @@ describe("hardIntervalWorkout", () => {
     const s = structuredWorkoutFor(
       planned({ intensity: "hard", targetZone: "vo2", progressionStep: 2 }),
     );
-    expect(s?.text).toContain("Main Set 5x\n- 4m 106-115% VO2 Max");
+    expect(s?.text).toContain("Set 3 12x");
   });
 
   it("falls back to the sweet-spot session for the sweet_spot zone", () => {
@@ -155,8 +196,8 @@ describe("structuredWorkoutFor", () => {
 
   it("builds the target zone's interval session for a hard cycling ride", () => {
     const s = structuredWorkoutFor(planned({ intensity: "hard", targetZone: "vo2" }));
-    expect(s?.text).toContain("Main Set 5x");
-    expect(s?.text).toContain("110-118% VO2 Max");
+    expect(s?.text).toContain("Set 1 10x");
+    expect(s?.text).toContain("115-125% VO2 Max");
   });
 
   it("returns null for a hard ride with no target zone (no zone to build from)", () => {

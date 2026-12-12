@@ -1014,10 +1014,10 @@ describe("schedule", () => {
       );
       const vo2 = result.find((w) => w.targetZone === "vo2");
       expect(vo2).toBeDefined();
-      // 5x3 @ 110-118%: 52 min at ~0.87 → ~66 TSS, where the flat 75 min @ 0.88 said 97
-      expect(vo2!.durationMin).toBe(52);
-      expect(vo2!.intensityFactor).toBe(0.87);
-      expect(vo2!.load).toBe(66);
+      // 2x10 30/15: 43 min at ~0.80 → ~46 TSS, where the flat 75 min @ 0.88 said 97
+      expect(vo2!.durationMin).toBe(43);
+      expect(vo2!.intensityFactor).toBe(0.8);
+      expect(vo2!.load).toBe(46);
     });
 
     it.each(["vo2", "threshold", "anaerobic"] as const)(
@@ -1273,6 +1273,8 @@ describe("classifyExistingEvent", () => {
   it("classifies hard interval names as hard_cycling", () => {
     expect(classifyExistingEvent(ev({ name: "VO2max Repeats" }))).toBe("hard_cycling");
     expect(classifyExistingEvent(ev({ name: "Threshold 2x20" }))).toBe("hard_cycling");
+    expect(classifyExistingEvent(ev({ name: "FTP Test (20 min)" }))).toBe("hard_cycling");
+    expect(classifyExistingEvent(ev({ name: "Ramp test" }))).toBe("hard_cycling");
   });
 
   it("classifies races as hard_cycling", () => {
@@ -1574,10 +1576,10 @@ describe("block progression", () => {
     const vo2 = result.find((w) => w.targetZone === "vo2")!;
     expect(ss.progressionStep).toBe(1);
     expect(vo2.progressionStep).toBe(1);
-    // 3x15 sweet spot: 10 + 3 + 3x(15+5) + 8 = 81 min; 6x3 VO2: 12 + 2 + 6x6 + 8 = 58
+    // 3x15 sweet spot: 10 + 3 + 3x(15+5) + 8 = 81 min; 3x10 30/15 VO2: 12 + 2 + 3 + 3x7.5 + 2x3 + 8 = 53.5 min
     expect(ss.durationMin).toBe(81);
-    expect(vo2.durationMin).toBe(58);
-    expect(workoutToEvent(vo2).description).toContain("Main Set 6x");
+    expect(vo2.durationMin).toBe(53.5);
+    expect(workoutToEvent(vo2).description).toContain("Set 3 10x");
   });
 
   it("grows the long ride with the step, capped at long_max_minutes", () => {
@@ -1599,7 +1601,7 @@ describe("block progression", () => {
     // VO2 focus session — at rung 0 (5x3: 12 + 2 + 5x6 + 8 = 52 min).
     const vo2 = result.find((w) => w.targetZone === "vo2")!;
     expect(vo2.progressionStep).toBeUndefined();
-    expect(vo2.durationMin).toBe(52);
+    expect(vo2.durationMin).toBe(43);
     // The long ride steps back too, never below long_minutes.
     expect(result.find((w) => w.name === "Long Endurance Ride")!.durationMin).toBe(180);
   });
@@ -2579,5 +2581,76 @@ describe("yoga", () => {
     for (const y of yogaOf(plan)) {
       expect(["2026-04-20", "2026-04-21", "2026-04-22", "2026-04-23"]).not.toContain(y.date);
     }
+  });
+});
+
+describe("block secondary_zone", () => {
+  // makeInput plans the week starting 2026-04-20.
+  const withThresholdBlock = (secondary?: "vo2"): Config => ({
+    ...BASE_CONFIG,
+    blocks: [
+      {
+        name: "Build",
+        start_date: "2026-04-01",
+        end_date: "2026-05-31",
+        hard_zone_focus: "threshold",
+        ...(secondary ? { secondary_zone: secondary } : {}),
+      },
+    ],
+  });
+  const zones = (r: ReturnType<typeof schedule>) =>
+    r
+      .filter((w) => w.intensity === "hard" && w.type !== "weights")
+      .map((w) => w.targetZone ?? w.type);
+
+  it("rides focus + secondary on a fresh week, with no sweet spot", () => {
+    const r = schedule(
+      makeInput({ trainingLoad: { ctl: 50, atl: 40, tsb: 10 }, config: withThresholdBlock("vo2") }),
+    );
+    expect([...zones(r)].sort()).toEqual(["threshold", "vo2"]);
+    expect(r.some((w) => w.type === "sweet_spot")).toBe(false);
+  });
+
+  it("keeps sweet spot beside the focus on a fresh week without a secondary", () => {
+    const r = schedule(
+      makeInput({ trainingLoad: { ctl: 50, atl: 40, tsb: 10 }, config: withThresholdBlock() }),
+    );
+    expect([...zones(r)].sort()).toEqual(["sweet_spot", "threshold"]);
+  });
+
+  it("keeps sweet spot in the slot when the week already holds a hard ride", () => {
+    const r = schedule(
+      makeInput({
+        trainingLoad: { ctl: 50, atl: 40, tsb: 10 },
+        config: withThresholdBlock("vo2"),
+        existingEvents: [
+          {
+            id: 1,
+            start_date_local: "2026-04-22",
+            name: "FTP Test (20 min)",
+            category: "WORKOUT",
+            type: "Ride",
+          },
+        ],
+      }),
+    );
+    expect(zones(r)).toEqual(["sweet_spot"]);
+  });
+
+  it("rides only the focus on a moderate week", () => {
+    const r = schedule(
+      makeInput({ trainingLoad: { ctl: 50, atl: 48, tsb: 2 }, config: withThresholdBlock("vo2") }),
+    );
+    expect(zones(r)).toEqual(["threshold"]);
+  });
+
+  it("keeps the gentler sweet spot on a fatigued week", () => {
+    const r = schedule(
+      makeInput({
+        trainingLoad: { ctl: 50, atl: 70, tsb: -15 },
+        config: withThresholdBlock("vo2"),
+      }),
+    );
+    expect(zones(r)).toEqual(["sweet_spot"]);
   });
 });

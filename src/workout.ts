@@ -36,10 +36,15 @@ interface Step {
 }
 
 // A titled group of steps, repeated `reps` times (Intervals.icu's "Main Set 3x").
+// `smooth` marks micro-intervals (30/15s) whose on/off steps are shorter than
+// NP's 30-s rolling window: the window averages them, so the IF estimate
+// treats one on+off cycle as its time-weighted mean rather than 4th-power
+// weighting each step, which would overstate the session by ~10 IF points.
 interface StepGroup {
   title: string;
   reps: number;
   steps: Step[];
+  smooth?: boolean;
 }
 
 // Normalized power over the steps, each held at its band midpoint, as a
@@ -53,6 +58,16 @@ export function estimateIntensityFactor(groups: StepGroup[]): number {
   let minutes = 0;
   let weighted = 0;
   for (const g of groups) {
+    if (g.smooth) {
+      const cycleMin = g.steps.reduce((t, st) => t + st.min, 0);
+      // NP's 30-s window only averages away cycles about its own length; a
+      // longer on/off cycle must be weighted step by step.
+      if (cycleMin > 1) throw new Error(`smooth group "${g.title}" has a ${cycleMin}-min cycle`);
+      const mean = g.steps.reduce((t, st) => t + st.min * ((st.lo + st.hi) / 200), 0) / cycleMin;
+      minutes += g.reps * cycleMin;
+      weighted += g.reps * cycleMin * mean ** 4;
+      continue;
+    }
     for (const st of g.steps) {
       const mid = (st.lo + st.hi) / 200;
       minutes += g.reps * st.min;
@@ -147,23 +162,14 @@ export const SWEET_SPOT_LADDER: readonly MainSet[] = [
   { reps: 2, onMin: 20, lo: 90, hi: 95, offMin: 5 },
 ];
 
-// Work-interval ladders per hard zone. VO2 climbs from 15 to 25 min of work
-// (studies that move VO2max typically accumulate 16-24 min); reps of 4-5 min
-// drop the band slightly so the last rep is still completable.
-export const INTERVAL_LADDERS: Record<"threshold" | "vo2" | "anaerobic", readonly MainSet[]> = {
+// Work-interval ladders per hard zone. VO2 has its own 30/15 ladder below.
+export const INTERVAL_LADDERS: Record<"threshold" | "anaerobic", readonly MainSet[]> = {
   threshold: [
     { reps: 4, onMin: 8, lo: 95, hi: 102, offMin: 4 },
     { reps: 3, onMin: 12, lo: 95, hi: 102, offMin: 4 },
     { reps: 4, onMin: 10, lo: 95, hi: 102, offMin: 4 },
     { reps: 2, onMin: 20, lo: 95, hi: 100, offMin: 5 },
     { reps: 3, onMin: 15, lo: 95, hi: 100, offMin: 5 },
-  ],
-  vo2: [
-    { reps: 5, onMin: 3, lo: 110, hi: 118, offMin: 3 },
-    { reps: 6, onMin: 3, lo: 110, hi: 118, offMin: 3 },
-    { reps: 5, onMin: 4, lo: 106, hi: 115, offMin: 3 },
-    { reps: 6, onMin: 4, lo: 106, hi: 115, offMin: 3 },
-    { reps: 5, onMin: 5, lo: 105, hi: 112, offMin: 3 },
   ],
   anaerobic: [
     { reps: 8, onMin: 1, lo: 125, hi: 140, offMin: 2 },
@@ -172,9 +178,26 @@ export const INTERVAL_LADDERS: Record<"threshold" | "vo2" | "anaerobic", readonl
   ],
 };
 
+// VO2 sessions are Rønnestad-style 30/15s: sets of 30 s hard / 15 s easy with
+// 3 min between sets. In trained cyclists 3x13 30/15 raised VO2max and
+// power more than 4x5 min reps at matched effort (Rønnestad 2015, 2020), and
+// the short reps are easier to finish than long VO2 reps. Climbs from 2x10
+// (10 min of work) to 3x13 (19.5 min), the usual VO2-dose range.
+export interface ThirtyFifteenSet {
+  sets: number;
+  reps: number; // 30/15 cycles per set
+}
+export const VO2_30_15_LADDER: readonly ThirtyFifteenSet[] = [
+  { sets: 2, reps: 10 },
+  { sets: 3, reps: 10 },
+  { sets: 3, reps: 12 },
+  { sets: 3, reps: 13 },
+];
+const SET_RECOVERY_MIN = 3;
+
 // The rung for `step`, holding at the top of the ladder (and at the bottom for
 // a negative or fractional step).
-export function rung(ladder: readonly MainSet[], step = 0): MainSet {
+export function rung<T>(ladder: readonly T[], step = 0): T {
   const i = Math.min(ladder.length - 1, Math.max(0, Math.floor(step)));
   return ladder[i];
 }
@@ -252,6 +275,51 @@ function intervalSession(s: IntervalSpec): StructuredWorkout {
   ]);
 }
 
+export function vo2ThirtyFifteenWorkout(step = 0): StructuredWorkout {
+  const r = rung(VO2_30_15_LADDER, step);
+  const sets: StepGroup[] = [];
+  for (let i = 1; i <= r.sets; i++) {
+    sets.push({
+      title: `Set ${i}`,
+      reps: r.reps,
+      smooth: true,
+      steps: [
+        { min: 0.5, lo: 115, hi: 125, label: "VO2 Max 30s hard" },
+        { min: 0.25, lo: 50, hi: 55, label: "15s easy" },
+      ],
+    });
+    if (i < r.sets) {
+      sets.push({
+        title: "Set recovery",
+        reps: 1,
+        steps: [{ min: SET_RECOVERY_MIN, lo: 50, hi: 55, label: "Easy recovery spin" }],
+      });
+    }
+  }
+  return renderSteps([
+    {
+      title: "Warmup",
+      reps: 1,
+      steps: [{ min: 12, lo: 55, hi: 70, label: "90rpm Easy Zone 2 spin" }],
+    },
+    {
+      title: "Openers",
+      reps: 2,
+      steps: [
+        { min: 0.5, lo: 100, hi: 105, label: "95rpm Threshold opener" },
+        { min: 0.5, lo: 50, hi: 55, label: "Easy spin" },
+      ],
+    },
+    {
+      title: "Settle",
+      reps: 1,
+      steps: [{ min: 3, lo: 55, hi: 65, label: "Easy spin" }],
+    },
+    ...sets,
+    { title: "Cooldown", reps: 1, steps: [{ min: 8, lo: 45, hi: 55, label: "Easy Zone 1 spin" }] },
+  ]);
+}
+
 export function hardIntervalWorkout(zone: Zone, step = 0): StructuredWorkout {
   // Exhaustive over Zone (no `default`) so adding a zone is a compile error here
   // rather than a silent fallback to the wrong session. The scheduler only ever
@@ -262,7 +330,7 @@ export function hardIntervalWorkout(zone: Zone, step = 0): StructuredWorkout {
     case "threshold":
       return intervalSession({ label: "Threshold", ...rung(INTERVAL_LADDERS.threshold, step) });
     case "vo2":
-      return intervalSession({ label: "VO2 Max", ...rung(INTERVAL_LADDERS.vo2, step) });
+      return vo2ThirtyFifteenWorkout(step);
     case "anaerobic":
       return intervalSession({ label: "Anaerobic", ...rung(INTERVAL_LADDERS.anaerobic, step) });
     // A legitimately different structured session (3x12 min @ 88-94%), not a
