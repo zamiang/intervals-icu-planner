@@ -149,7 +149,12 @@ export function formatBlock(today: string, config: Config, ctl: number, weekTss?
   const { week, of } = blockWeek(today, block);
   const parts = [`${block.name} (week ${week} of ${of}, ends ${block.end_date})`];
   const focus = hardZoneFocusOn(today, config);
-  if (focus) parts.push(`${zoneLabel(focus)} focus`);
+  if (focus) {
+    const second = block.secondary_zone
+      ? ` + ${zoneLabel(block.secondary_zone)} on fresh weeks`
+      : "";
+    parts.push(`${zoneLabel(focus)} focus${second}`);
+  }
   // The calendar step, before any back-off week drops it by one.
   if (block.progression) parts.push(`progression step ${progressionStep(today, config)}`);
   if (block.ctl_floor !== undefined) {

@@ -166,6 +166,14 @@ blocks:
     expect(cfg.blocks![1].ctl_floor).toBe(48);
   });
 
+  it("parses a secondary zone alongside the focus", async () => {
+    const cfg = await load(`
+blocks:
+  - { name: "W", start_date: "2026-12-07", end_date: "2027-02-28", hard_zone_focus: threshold, secondary_zone: vo2 }
+`);
+    expect(cfg.blocks![0].secondary_zone).toBe("vo2");
+  });
+
   it("keeps an explicit null focus distinct from an omitted one", async () => {
     const cfg = await load(`
 blocks:
@@ -207,6 +215,24 @@ blocks:
       `
   - { name: "A", start_date: "2026-01-01", end_date: "2026-01-31", hard_zone_focus: sweet_spot }`,
       /hard_zone_focus/,
+    ],
+    [
+      "a secondary zone without a focus",
+      `
+  - { name: "A", start_date: "2026-01-01", end_date: "2026-01-31", secondary_zone: vo2 }`,
+      /secondary_zone needs a hard_zone_focus/,
+    ],
+    [
+      "a secondary zone equal to the focus",
+      `
+  - { name: "A", start_date: "2026-01-01", end_date: "2026-01-31", hard_zone_focus: vo2, secondary_zone: vo2 }`,
+      /must differ/,
+    ],
+    [
+      "a bad secondary zone",
+      `
+  - { name: "A", start_date: "2026-01-01", end_date: "2026-01-31", hard_zone_focus: vo2, secondary_zone: tempo }`,
+      /secondary_zone must be one of/,
     ],
     [
       "a fractional session count",

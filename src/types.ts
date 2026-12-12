@@ -48,6 +48,7 @@ export interface TrainingBlock {
   start_date: string; // YYYY-MM-DD, inclusive
   end_date: string; // YYYY-MM-DD, inclusive
   hard_zone_focus?: HardZone | null; // overrides scheduling.hard_zone_focus; null = deficit pick for this block
+  secondary_zone?: HardZone; // fresh weeks ride this zone in the slot that otherwise rides sweet spot (moderate weeks keep the focus, fatigued weeks keep sweet spot)
   ctl_floor?: number; // minimum CTL to defend: easy rides lengthen when the planned week would end below it
   progression?: boolean; // climb the quality-session ladders and long ride one step every two block weeks
   weight_sessions?: number; // overrides scheduling.weight_sessions (e.g. 2 in a winter strength block, 1 in season)

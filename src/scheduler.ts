@@ -172,7 +172,9 @@ export function classifyExistingEvent(e: IntervalsEvent): ExistingEventKind {
   if (e.category?.startsWith("RACE")) return "hard_cycling";
   if (e.type === "WeightTraining" || /strength|weights/i.test(e.name)) return "weights";
   if (/sweet ?spot/i.test(e.name)) return "sweet_spot";
-  if (/vo2|threshold|interval|over[\s-]?under|anaerobic|sprint/i.test(e.name)) {
+  if (
+    /vo2|threshold|interval|over[\s-]?under|anaerobic|sprint|ftp ?test|ramp ?test/i.test(e.name)
+  ) {
     return "hard_cycling";
   }
   if (/easy|endurance|recovery|long|zone ?2|\bz2\b/i.test(e.name)) return "easy";
@@ -492,23 +494,29 @@ export function schedule(input: SchedulerInput): PlannedWorkout[] {
   // the interval side, so the slot stays sweet spot as before. A sweet spot
   // already on the calendar likewise *is* the week's one quality session, so
   // a moderate week adds no focus session on top of it (see the guard below).
+  //
+  // A block's secondary_zone takes the same slot on a fresh week, so a
+  // threshold block still gets one VO2 dose: focus on the Phase 2 hard day,
+  // secondary here. Moderate weeks keep the focus; fatigued weeks keep sweet
+  // spot.
   const moderateFocus =
     intensity === "moderate" && existingHardRides === 0 ? hardZoneFocusOn(startDate, config) : null;
+  const slotZone = moderateFocus ?? (intensity === "hard" ? (block?.secondary_zone ?? null) : null);
   let lcIdx: number | undefined;
   if (!veryFatigued && existingSweetSpots === 0) {
     const lcCandidates = available.filter(
       (i) => isEmpty(i) && !wouldCreateBackToBack(i) && !reservedForLongRide(i),
     );
     lcIdx = lcCandidates.find((i) => i >= 2 && i <= 4) ?? lcCandidates[0];
-    if (lcIdx !== undefined && moderateFocus) {
-      usedHardZones.add(moderateFocus);
+    if (lcIdx !== undefined && slotZone) {
+      usedHardZones.add(slotZone);
       plan[lcIdx].push({
         date: dates[lcIdx],
         type: "cycling",
-        name: `${zoneLabel(moderateFocus)} Intervals`,
-        description: buildCyclingDescription("hard", moderateFocus),
+        name: `${zoneLabel(slotZone)} Intervals`,
+        description: buildCyclingDescription("hard", slotZone),
         intensity: "hard",
-        targetZone: moderateFocus,
+        targetZone: slotZone,
         ...stepField,
       });
     } else if (lcIdx !== undefined) {
