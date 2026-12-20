@@ -17,6 +17,8 @@ dist/
 ref/
 strength-workout/
 notes/
+reports/
+research_notes/
 
 # Personal anthropometrics for the fuelling model (see .athlete.example.yaml)
 .athlete.yaml
