@@ -1,3 +1,4 @@
+import { addLocalDays } from "./dates.js";
 import type { Config, HardZone, IntervalsEvent, PlannedWorkout, TrainingBlock } from "./types.js";
 
 // Season layer. The weekly planner decides *how hard this week* from TSB and
@@ -102,15 +103,16 @@ export const WEEKS_PER_STEP = 2;
 
 // Where a block's progression counts from: its own start, or for a block with
 // `progression: continue`, the start of the run of blocks it carries on from.
-// Config validation guarantees the block before it is adjacent and progressing.
+// Config validation guarantees the block before it is adjacent and progressing;
+// a config built by hand without one throws rather than restarting the ladders.
 function progressionAnchor(block: TrainingBlock, blocks: TrainingBlock[] | undefined): string {
   let first = block;
   while (first.progression === "continue") {
-    const start = first.start_date;
-    const prev = (blocks ?? [])
-      .filter((b) => b.end_date < start)
-      .sort((a, b) => b.end_date.localeCompare(a.end_date))[0];
-    if (!prev?.progression) break;
+    const { name, start_date } = first;
+    const prev = (blocks ?? []).find((b) => addLocalDays(b.end_date, 1) === start_date);
+    if (!prev?.progression) {
+      throw new Error(`block "${name}" has progression: continue but nothing to continue from`);
+    }
     first = prev;
   }
   return first.start_date;

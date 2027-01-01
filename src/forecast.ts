@@ -57,6 +57,18 @@ const dayOf = (x: { start_date_local: string }): string => x.start_date_local.sl
 const isRideEvent = (e: IntervalsEvent): boolean => /ride/i.test(e.type ?? "") && !isYoga(e);
 const isRide = (w: PlannedWorkout): boolean => w.type === "cycling" || w.type === "sweet_spot";
 
+// A forecast session as the calendar event `plan` would have pushed, so the next
+// week's spacing rules see it. Only the fields the scheduler classifies by.
+function asEvent(w: PlannedWorkout): IntervalsEvent {
+  return {
+    start_date_local: w.date,
+    name: w.name,
+    category: "WORKOUT",
+    type: w.type === "weights" ? "WeightTraining" : w.type === "yoga" ? "Yoga" : "Ride",
+    icu_intensity: w.intensityFactor,
+  };
+}
+
 // "Threshold 4x10"-style name for a quality ride, off the same ladder rung the
 // scheduler sized it from.
 function sessionLabel(w: PlannedWorkout): string {
@@ -104,6 +116,7 @@ export function forecastSeason(input: ForecastInput): SeasonForecast {
     } else {
       const onDay = events.filter((e) => dayOf(e) === date);
       const work = planned.filter((w) => w.date === date);
+      // Completion covers calendar sessions too: they are plans like the rest.
       load =
         completion * (sum(onDay.map((e) => e.icu_training_load)) + sum(work.map((w) => w.load)));
       const minutes =
@@ -127,6 +140,7 @@ export function forecastSeason(input: ForecastInput): SeasonForecast {
   const startCtl = ctl;
 
   const weeks: ForecastWeek[] = [];
+  let previous: PlannedWorkout[] = [];
   for (let w = 0; w < input.weeks; w++) {
     const start = addLocalDays(first, 7 * w);
     const end = addLocalDays(start, 6);
@@ -139,7 +153,12 @@ export function forecastSeason(input: ForecastInput): SeasonForecast {
     const lookback = addLocalDays(start, -Math.max(1, config.scheduling.min_weight_gap_days - 1));
     const planned = schedule({
       startDate: start,
-      existingEvents: input.events.filter((e) => dayOf(e) >= lookback && dayOf(e) <= end),
+      existingEvents: [
+        ...input.events.filter((e) => dayOf(e) >= lookback && dayOf(e) <= end),
+        ...previous
+          .filter((p) => p.date >= lookback && p.type !== "rest" && p.type !== "travel")
+          .map(asEvent),
+      ],
       trainingLoad: { ctl, atl, tsb: ctl - atl },
       config,
       zoneDistribution: input.zoneDistribution,
@@ -157,6 +176,7 @@ export function forecastSeason(input: ForecastInput): SeasonForecast {
     const fixedLong = fixedRides.find((e) => /\blong\b/i.test(e.name));
     const plannedLong = plannedRides.find((r) => r.name === "Long Endurance Ride");
     for (let i = 0; i < 7; i++) rollDay(addLocalDays(start, i), planned);
+    previous = planned;
 
     weeks.push({
       start,

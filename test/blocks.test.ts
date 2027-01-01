@@ -381,6 +381,16 @@ describe("progressionStep / longRideMinutes", () => {
     expect(progressionStep(next.start_date, cfg([PROG, { ...next, progression: true }]))).toBe(0);
   });
 
+  it("throws on a continue block with nothing adjacent to continue from", () => {
+    const gap: TrainingBlock = {
+      name: "Gap",
+      start_date: addLocalDays(PROG.end_date, 8),
+      end_date: addLocalDays(PROG.end_date, 28),
+      progression: "continue",
+    };
+    expect(() => progressionStep(gap.start_date, cfg([PROG, gap]))).toThrow(/continue/);
+  });
+
   it("drops one step on a back-off week, never below 0", () => {
     const c = cfg([PROG]);
     expect(progressionStep("2026-10-17", c, true)).toBe(1);

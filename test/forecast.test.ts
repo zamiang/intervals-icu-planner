@@ -4,7 +4,13 @@ import { loadConfig } from "../src/config.js";
 import { addLocalDays } from "../src/dates.js";
 import { forecastSeason, formatForecast, nextMonday, type ForecastInput } from "../src/forecast.js";
 import { schedule } from "../src/scheduler.js";
-import type { Activity, IntervalsEvent, WellnessEntry } from "../src/types.js";
+import type { Activity, IntervalsEvent, PlannedWorkout, WellnessEntry } from "../src/types.js";
+
+// The real scheduler, wrapped so a test can see what each week was given.
+vi.mock("../src/scheduler.js", async (original) => {
+  const actual = await original<typeof import("../src/scheduler.js")>();
+  return { ...actual, schedule: vi.fn(actual.schedule) };
+});
 
 const MONDAY = "2027-01-04";
 const config = await loadConfig("config.yaml");
@@ -103,6 +109,26 @@ describe("forecastSeason", () => {
     expect(weeks[0].start).toBe(MONDAY);
   });
 
+  it("spaces a week's first sessions from the end of the forecast week before", () => {
+    // Only Sunday is open in week 1, so its quality ride and lift land there.
+    const day = (i: number, name: string): IntervalsEvent => ({
+      start_date_local: `${addLocalDays(MONDAY, i)}T00:00:00`,
+      name,
+      category: "WORKOUT",
+      type: "Ride",
+      icu_training_load: 40,
+      moving_time: 3600,
+    });
+    const events = [0, 1, 2, 3, 4].map((i) => day(i, "Easy Ride"));
+    vi.mocked(schedule).mockClear();
+    forecastSeason(input({ events: [...events, day(5, "Long Endurance Ride")], weeks: 2 }));
+    const [week1, week2] = vi.mocked(schedule).mock.results.map((r) => r.value as PlannedWorkout[]);
+    const hardOn = (ws: PlannedWorkout[], date: string): boolean =>
+      ws.some((w) => w.date === date && w.intensity === "hard");
+    expect(hardOn(week1, "2027-01-10")).toBe(true);
+    expect(hardOn(week2, "2027-01-11")).toBe(false);
+  });
+
   it("counts a calendar ride once and leaves holiday days empty", () => {
     const long: IntervalsEvent = {
       start_date_local: "2027-01-10T00:00:00",
@@ -136,6 +162,10 @@ describe("forecast command", () => {
 
   it.each([["0"], ["2.5"], ["abc"], ["41"]])("rejects --weeks %s", (n) => {
     expect(() => parseArgs(["forecast", "--weeks", n])).toThrow("--weeks");
+  });
+
+  it("rejects --weeks with no value", () => {
+    expect(() => parseArgs(["forecast", "--weeks"])).toThrow("--weeks");
   });
 
   it("prints both completion scenarios and calls no write method", async () => {
