@@ -15,6 +15,7 @@ import {
   windowTss,
 } from "../src/blocks.js";
 import { loadConfig } from "../src/config.js";
+import { addLocalDays } from "../src/dates.js";
 import { formatBlock } from "../src/cli.js";
 import type { Config, TrainingBlock } from "../src/types.js";
 
@@ -302,6 +303,24 @@ blocks:
     expect(cfg.load_targets.long_max_minutes).toBe(150);
   });
 
+  it.each([
+    ["no block before it", ""],
+    [
+      "a gap before it",
+      `  - { name: "A", start_date: "2026-01-01", end_date: "2026-01-30", progression: true }\n`,
+    ],
+    [
+      "a block before it that doesn't progress",
+      `  - { name: "A", start_date: "2026-01-01", end_date: "2026-01-31" }\n`,
+    ],
+  ])("rejects progression: continue with %s", async (_label, before) => {
+    await expect(
+      load(
+        `blocks:\n${before}  - { name: "B", start_date: "2026-02-01", end_date: "2026-02-28", progression: continue }\n`,
+      ),
+    ).rejects.toThrow(/progression: continue/);
+  });
+
   it("rejects a non-boolean progression", async () => {
     await expect(
       load(`blocks:
@@ -348,6 +367,28 @@ describe("progressionStep / longRideMinutes", () => {
   it("is 0 outside a block and in a block without progression", () => {
     expect(progressionStep("2026-10-17", cfg([AUTUMN]))).toBe(0);
     expect(progressionStep("2026-12-01", cfg([PROG]))).toBe(0);
+  });
+
+  it("keeps climbing across a block with progression: continue", () => {
+    const next: TrainingBlock = {
+      name: "Next",
+      start_date: addLocalDays(PROG.end_date, 1),
+      end_date: addLocalDays(PROG.end_date, 28),
+      progression: "continue",
+    };
+    const before = progressionStep(PROG.end_date, cfg([PROG, next]));
+    expect(progressionStep(next.start_date, cfg([PROG, next]))).toBeGreaterThanOrEqual(before);
+    expect(progressionStep(next.start_date, cfg([PROG, { ...next, progression: true }]))).toBe(0);
+  });
+
+  it("throws on a continue block with nothing adjacent to continue from", () => {
+    const gap: TrainingBlock = {
+      name: "Gap",
+      start_date: addLocalDays(PROG.end_date, 8),
+      end_date: addLocalDays(PROG.end_date, 28),
+      progression: "continue",
+    };
+    expect(() => progressionStep(gap.start_date, cfg([PROG, gap]))).toThrow(/continue/);
   });
 
   it("drops one step on a back-off week, never below 0", () => {

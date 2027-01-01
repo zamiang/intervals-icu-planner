@@ -1,3 +1,4 @@
+import { addLocalDays } from "./dates.js";
 import type { Config, HardZone, IntervalsEvent, PlannedWorkout, TrainingBlock } from "./types.js";
 
 // Season layer. The weekly planner decides *how hard this week* from TSB and
@@ -100,8 +101,25 @@ export function windowTss(
 // a 10-12 week block by its midpoint.
 export const WEEKS_PER_STEP = 2;
 
+// Where a block's progression counts from: its own start, or for a block with
+// `progression: continue`, the start of the run of blocks it carries on from.
+// Config validation guarantees the block before it is adjacent and progressing;
+// a config built by hand without one throws rather than restarting the ladders.
+function progressionAnchor(block: TrainingBlock, blocks: TrainingBlock[] | undefined): string {
+  let first = block;
+  while (first.progression === "continue") {
+    const { name, start_date } = first;
+    const prev = (blocks ?? []).find((b) => addLocalDays(b.end_date, 1) === start_date);
+    if (!prev?.progression) {
+      throw new Error(`block "${name}" has progression: continue but nothing to continue from`);
+    }
+    first = prev;
+  }
+  return first.start_date;
+}
+
 // Progression step for the week starting `date`: 0 outside a block that sets
-// `progression: true`, otherwise one step per WEEKS_PER_STEP block weeks.
+// `progression`, otherwise one step per WEEKS_PER_STEP weeks since its anchor.
 // Time-based on purpose — the planner keeps no state between weeks, and the
 // guards already own "this week is too much". A back-off week (fatigue tier,
 // suppressed readiness, ramp guard) drops one step so a tired week repeats the
@@ -112,7 +130,8 @@ export const WEEKS_PER_STEP = 2;
 export function progressionStep(date: string, config: Config, backOff = false): number {
   const block = activeBlock(date, config.blocks);
   if (!block?.progression) return 0;
-  const step = Math.floor((blockWeek(date, block).week - 1) / WEEKS_PER_STEP);
+  const start_date = progressionAnchor(block, config.blocks);
+  const step = Math.floor((blockWeek(date, { ...block, start_date }).week - 1) / WEEKS_PER_STEP);
   return Math.max(0, backOff ? step - 1 : step);
 }
 

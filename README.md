@@ -60,7 +60,9 @@ Workout definitions and scheduling rules live in `config.yaml`:
   their ladders (`src/workout.ts`, e.g. VO2 5x3 → 6x3 → 5x4 → 6x4 → 5x5) and
   the long ride grows 15 min, up to `load_targets.long_max_minutes` (default
   `long_minutes`, i.e. no growth). A fatigued, readiness-suppressed or
-  ramp-guarded week repeats the previous rung. `status` and `plan` print the
+  ramp-guarded week repeats the previous rung. `progression: continue` carries
+  on from the progressing block that ends the day before, where `true` would
+  restart the ladders. `status` and `plan` print the
   active block, its week, its progression step, and CTL against the floor.
 - `weight_training_maintenance` — optional strength routine used in a block
   with `strength_routine: maintenance` (same loads, fewer sets).
@@ -115,12 +117,22 @@ npm run status                    # show current CTL/ATL/TSB, FTP/eFTP, and read
 npm run status -- --json          # same data as JSON, including zone mix and ramp
 npm run plan                      # print the week's plan without pushing
 npm run plan -- --apply           # generate and push the plan to Intervals.icu
+npm run forecast                  # project the next 12 weeks (read-only)
+npm run forecast -- --weeks 20    # …or up to 40
 ```
 
 The `plan` command fetches existing Intervals.icu events for the next 7 days
 and leaves those dates untouched; only empty days are filled. It also locks any
 day that already has a **completed activity** (e.g. a ride you logged today), so
 it never schedules on top of a session you've already done.
+
+`forecast` runs the same scheduler forward week by week, feeding each week's
+load into the next week's CTL/ATL, and prints hours, TSS, long ride, lifts,
+quality sessions and CTL at 100% and 85% completion. It never writes: future
+weeks stay off the calendar because planned days are locked, so they would go
+stale there. It starts next Monday (today, if today is Monday), respects events
+and holidays already on the calendar, and assumes normal readiness and today's
+FTP, so read it as where the config is heading and not as a prediction.
 
 ### Hand-tuned weeks
 

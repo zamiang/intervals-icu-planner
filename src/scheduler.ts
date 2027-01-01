@@ -402,7 +402,7 @@ export function schedule(input: SchedulerInput): PlannedWorkout[] {
     ...baseRoutine,
     description: baseRoutine.description.replaceAll(
       "{reps}",
-      strengthReps(step, block?.progression === true),
+      strengthReps(step, Boolean(block?.progression)),
     ),
   };
   // Phase asks for a session count; fatigue can only reduce it, never inflate
