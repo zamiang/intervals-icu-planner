@@ -238,7 +238,8 @@ scheduling:
 #                     (src/workout.ts) and grows the long ride +15 min, one
 #                     step every two block weeks; a back-off week repeats the
 #                     previous step. Capped at the top rung and
-#                     load_targets.long_max_minutes.
+#                     load_targets.long_max_minutes. "continue" carries on from
+#                     the block ending the day before instead of restarting.
 #   weight_sessions — overrides scheduling.weight_sessions while the block runs.
 #   strength_routine — "maintenance" uses weight_training_maintenance in place
 #                     of weight_training (the cut and taper routines still win
@@ -296,14 +297,20 @@ blocks:
     progression: true
     weight_sessions: 2
     bike_floor_hours: 6
-  # Riding lengthens outdoors and lifting tapers 2 -> 1. These three blocks set
-  # only the strength dose; add ride keys (focus, progression, ctl_floor) when
-  # the spring plan is decided.
+  # Carries winter's threshold + VO2 work on at the top of the ladders. Without
+  # ride keys here, 3/1 dropped the long ride 180 -> 150 min and restarted the
+  # sweet-spot and interval sessions at their first rung.
   - name: "Early spring"
     start_date: "2027-03-01"
     end_date: "2027-03-28"
+    hard_zone_focus: threshold
+    secondary_zone: vo2
+    progression: continue
     weight_sessions: 2
     bike_floor_hours: 7
+  # Riding lengthens outdoors and lifting tapers 2 -> 1. The next two blocks set
+  # only the strength dose; add ride keys (focus, progression, ctl_floor) when
+  # the rest of the season is decided.
   - name: "Late spring"
     start_date: "2027-03-29"
     end_date: "2027-05-02"

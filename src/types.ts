@@ -50,7 +50,7 @@ export interface TrainingBlock {
   hard_zone_focus?: HardZone | null; // overrides scheduling.hard_zone_focus; null = deficit pick for this block
   secondary_zone?: HardZone; // fresh weeks ride this zone in the slot that otherwise rides sweet spot (moderate weeks keep the focus, fatigued weeks keep sweet spot)
   ctl_floor?: number; // minimum CTL to defend: easy rides lengthen when the planned week would end below it
-  progression?: boolean; // climb the quality-session ladders and long ride one step every two block weeks
+  progression?: boolean | "continue"; // climb the quality-session ladders and long ride one step every two block weeks; "continue" keeps climbing from the block just before instead of restarting
   weight_sessions?: number; // overrides scheduling.weight_sessions (e.g. 2 in a winter strength block, 1 in season)
   strength_routine?: StrengthRoutine; // "maintenance" uses weight_training_maintenance instead of weight_training
   bike_floor_hours?: number; // weekly ride hours that outrank the second lift: below it, the week gets one lift and the day goes to a ride

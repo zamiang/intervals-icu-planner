@@ -24,6 +24,14 @@ import { ageOn, fuelNoteEvents, latestWeightKg } from "./fueling.js";
 import type { Sex } from "./fueling.js";
 import { ATHLETE_FILE, isCompleteProfile, loadLocalAthlete, mergeAthlete } from "./athlete.js";
 import { holidayDatesInWindow } from "./holidays.js";
+import { computeWeeklyRampPct, recentRideHours, weeksUntil } from "./load.js";
+import {
+  forecastSeason,
+  formatForecast,
+  FORECAST_DEFAULT_WEEKS,
+  FORECAST_MAX_WEEKS,
+  nextMonday,
+} from "./forecast.js";
 import {
   activeBlock,
   blockWeek,
@@ -45,6 +53,8 @@ import type {
   TrainingLoad,
 } from "./types.js";
 
+export { computeWeeklyRampPct, recentRideHours, weeksUntil };
+
 // Earliest future A-priority race date (YYYY-MM-DD) from calendar events, else
 // the configured race_date fallback, else undefined when no race is known.
 export function resolveRaceDate(
@@ -64,26 +74,6 @@ export function resolveRaceDate(
   return undefined;
 }
 
-// Whole weeks from `today` until `raceDate`, rounded up (a partial week counts).
-export function weeksUntil(today: string, raceDate: string): number {
-  const dayMs = 24 * 60 * 60 * 1000;
-  const diff = new Date(raceDate + "T00:00:00").getTime() - new Date(today + "T00:00:00").getTime();
-  return Math.ceil(diff / (7 * dayMs));
-}
-
-// CTL ramp = (newest - oldest) / oldest * 100 over the populated wellness days.
-// Entries with ctl <= 0 are dropped first — Intervals.icu may return today's
-// entry zeroed before activities sync, and using it as the newest endpoint would
-// report a spurious ~-100% ramp. Needs at least two real datapoints; returns
-// undefined otherwise (new athlete, gap in syncing, or only today present).
-export function computeWeeklyRampPct(range: WellnessEntry[]): number | undefined {
-  const populated = range.filter((e) => e.ctl > 0).sort((a, b) => a.date.localeCompare(b.date));
-  if (populated.length < 2) return undefined;
-  const oldest = populated[0];
-  const newest = populated[populated.length - 1];
-  return ((newest.ctl - oldest.ctl) / oldest.ctl) * 100;
-}
-
 // Training load for planning decisions. Intervals.icu recomputes *today's*
 // wellness entry throughout the day as activities and planned loads sync, so its
 // CTL/ATL/TSB jitter until the day settles — reading it can flip the fatigue
@@ -100,15 +90,16 @@ export function latestTrainingLoad(range: WellnessEntry[], today: string): Train
   return { ctl: pick.ctl, atl: pick.atl, tsb: pick.tsb };
 }
 
-export type Command = "plan" | "status" | "check";
+export type Command = "plan" | "status" | "check" | "forecast";
 
 interface ParsedArgs {
   command: Command;
   apply: boolean;
   json: boolean;
+  weeks?: number; // forecast only
 }
 
-const VALID_COMMANDS: Command[] = ["plan", "status", "check"];
+const VALID_COMMANDS: Command[] = ["plan", "status", "check", "forecast"];
 // --dry-run is the default and accepted only so old invocations keep working.
 const VALID_FLAGS = ["--apply", "--dry-run", "--json"];
 
@@ -116,15 +107,19 @@ const VALID_FLAGS = ["--apply", "--dry-run", "--json"];
 // --apply, so a forgotten or mistyped flag can never touch the calendar.
 export function parseArgs(args: string[]): ParsedArgs {
   if (args.length === 0) {
-    throw new Error("No command provided. Usage: intervals-icu-planner <plan|status|check>");
+    throw new Error(
+      "No command provided. Usage: intervals-icu-planner <plan|status|check|forecast>",
+    );
   }
 
   const command = args[0] as Command;
   if (!VALID_COMMANDS.includes(command)) {
     throw new Error(
-      `Unknown command: ${command}. Usage: intervals-icu-planner <plan|status|check>`,
+      `Unknown command: ${command}. Usage: intervals-icu-planner <plan|status|check|forecast>`,
     );
   }
+
+  if (command === "forecast") return parseForecastArgs(args.slice(1));
 
   const flags = args.slice(1);
   const unknown = flags.find((f) => !VALID_FLAGS.includes(f));
@@ -134,6 +129,22 @@ export function parseArgs(args: string[]): ParsedArgs {
     throw new Error("--apply and --dry-run are mutually exclusive");
   }
   return { command, apply, json: flags.includes("--json") };
+}
+
+// The forecast never writes, so it takes no --apply: accepting one would suggest
+// the weeks it prints had been pushed.
+function parseForecastArgs(flags: string[]): ParsedArgs {
+  let weeks = FORECAST_DEFAULT_WEEKS;
+  for (let i = 0; i < flags.length; i++) {
+    if (flags[i] !== "--weeks") {
+      throw new Error(`Unknown flag: ${flags[i]}. forecast is read-only and takes only --weeks N`);
+    }
+    weeks = Number(flags[++i]);
+    if (!Number.isInteger(weeks) || weeks < 1 || weeks > FORECAST_MAX_WEEKS) {
+      throw new Error(`--weeks must be a whole number from 1 to ${FORECAST_MAX_WEEKS}`);
+    }
+  }
+  return { command: "forecast", apply: false, json: false, weeks };
 }
 
 // One-line season summary: the active block, its week, its zone focus, and —
@@ -243,21 +254,6 @@ export function formatPlan(workouts: PlannedWorkout[]): string {
     return `${w.date} (${day})  [${icon}] ${priorityTag}  ${w.name}  — ${w.intensity}${zoneTag}${loadTag}`;
   });
   return lines.join("\n");
-}
-
-// Average weekly ride hours over the 14 days before `today` — the input to a
-// block's bike_floor_hours. Today is left out: a Monday-morning run would
-// otherwise count a day that has barely started.
-export function recentRideHours(activities: Activity[], today: string): number {
-  const start = addLocalDays(today, -14);
-  const seconds = activities
-    .filter((a) => /ride/i.test(a.type))
-    .filter((a) => {
-      const d = a.start_date_local.slice(0, 10);
-      return d >= start && d < today;
-    })
-    .reduce((sum, a) => sum + (a.moving_time ?? 0), 0);
-  return seconds / 3600 / 2;
 }
 
 export const PRIORITY_NOTE_NAME = "Week priorities";
@@ -575,6 +571,40 @@ export async function runStatus(
   );
 }
 
+// The season ahead, week by week, at full and realistic completion. Read-only:
+// the client type has no write methods, and FTP sync is not run.
+export async function runForecast(
+  intervals: Pick<PlannerClient, "getEvents" | "getActivities" | "getTrainingLoadRange">,
+  config: Config,
+  opts: CommandOptions & { weeks: number },
+): Promise<void> {
+  const { today, weeks } = opts;
+  const log = opts.log ?? console.log;
+  const lookbackStr = addLocalDays(today, -28);
+  const endStr = addLocalDays(nextMonday(today), weeks * 7 - 1);
+  // One events fetch covers the holiday lookback, the horizon and (for the
+  // taper) any A race up to a year out.
+  const [events, activities, wellness] = await Promise.all([
+    intervals.getEvents(
+      addLocalDays(today, -config.holidays.lookback_days),
+      [endStr, addLocalDays(today, 364)].sort()[1],
+    ),
+    intervals.getActivities(lookbackStr, today),
+    intervals.getTrainingLoadRange(lookbackStr, today),
+  ]);
+  const input = {
+    today,
+    weeks,
+    config,
+    events,
+    activities,
+    wellness,
+    zoneDistribution: computeDistribution(activities),
+    raceDate: resolveRaceDate(events, today, config.periodization.race_date),
+  };
+  log(formatForecast([1, 0.85].map((completion) => forecastSeason({ ...input, completion }))));
+}
+
 // Returns the process exit code: 1 when any workout failed to push.
 export async function runPlan(
   intervals: PlannerClient,
@@ -800,7 +830,7 @@ export async function runPlan(
 }
 
 async function main() {
-  const { command, apply, json } = parseArgs(process.argv.slice(2));
+  const { command, apply, json, weeks } = parseArgs(process.argv.slice(2));
   const intervals = new IntervalsClient(requireEnv("INTERVALS_API_KEY"));
   const today = todayLocal();
 
@@ -812,6 +842,11 @@ async function main() {
 
   if (command === "status") {
     await runStatus(intervals, config, { today, json });
+    return;
+  }
+
+  if (command === "forecast") {
+    await runForecast(intervals, config, { today, weeks: weeks ?? FORECAST_DEFAULT_WEEKS });
     return;
   }
 

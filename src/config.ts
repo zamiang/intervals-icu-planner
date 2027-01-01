@@ -1,5 +1,6 @@
 import { promises as fs } from "node:fs";
 import { parse } from "yaml";
+import { addLocalDays } from "./dates.js";
 import type {
   Config,
   FtpSyncConfig,
@@ -525,8 +526,8 @@ function validateBlocks(raw: unknown): TrainingBlock[] {
       block.secondary_zone = v as HardZone;
     }
     if (obj.progression !== undefined) {
-      if (typeof obj.progression !== "boolean") {
-        throw new Error(`${where}.progression must be true or false`);
+      if (typeof obj.progression !== "boolean" && obj.progression !== "continue") {
+        throw new Error(`${where}.progression must be true, false or "continue"`);
       }
       block.progression = obj.progression;
     }
@@ -568,6 +569,17 @@ function validateBlocks(raw: unknown): TrainingBlock[] {
       throw new Error(`blocks "${sorted[i - 1].name}" and "${sorted[i].name}" overlap`);
     }
   }
+  // "continue" with nothing to continue from would quietly restart the ladders,
+  // which is the reset it exists to prevent.
+  sorted.forEach((b, i) => {
+    if (b.progression !== "continue") return;
+    const prev = sorted[i - 1];
+    if (!prev?.progression || addLocalDays(prev.end_date, 1) !== b.start_date) {
+      throw new Error(
+        `block "${b.name}" has progression: continue, which needs a progressing block ending the day before it starts`,
+      );
+    }
+  });
   return sorted;
 }
 
