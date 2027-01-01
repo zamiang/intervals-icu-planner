@@ -78,7 +78,8 @@ describe("forecastSeason", () => {
     expect(spring).toHaveLength(4);
     for (const w of spring) {
       expect(w.longMinutes).toBe(config.load_targets.long_max_minutes);
-      expect(w.sessions).toContain("Threshold 3x15");
+      expect(w.sessions).toContain("VO2 3x13 30/15");
+      expect(w.sessions.join()).not.toContain("Threshold");
     }
   });
 

@@ -297,14 +297,16 @@ blocks:
     progression: true
     weight_sessions: 2
     bike_floor_hours: 6
-  # Carries winter's threshold + VO2 work on at the top of the ladders. Without
-  # ride keys here, 3/1 dropped the long ride 180 -> 150 min and restarted the
-  # sweet-spot and interval sessions at their first rung.
+  # Turns to VO2 before the outdoor season: by February winter's threshold and
+  # VO2 ladders are both at their top rung, so another month of the same pair
+  # adds nothing new. With no secondary_zone, fresh weeks ride VO2 + sweet spot
+  # and moderate weeks VO2 only. If the late-January FTP retest shows threshold
+  # still climbing, consider keeping winter's pair instead. `continue` holds the
+  # long ride at 180 min and the sessions at winter's rung instead of restarting.
   - name: "Early spring"
     start_date: "2027-03-01"
     end_date: "2027-03-28"
-    hard_zone_focus: threshold
-    secondary_zone: vo2
+    hard_zone_focus: vo2
     progression: continue
     weight_sessions: 2
     bike_floor_hours: 7
